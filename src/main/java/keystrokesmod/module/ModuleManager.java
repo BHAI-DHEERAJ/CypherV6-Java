@@ -131,6 +131,7 @@ public class ModuleManager {
         this.addModule(new Freecam());
 
         // render
+        this.addModule(new ESP());
         this.addModule(bedESP = new BedESP());
         this.addModule(customCape = new CustomCape());
         this.addModule(customName = new CustomName());

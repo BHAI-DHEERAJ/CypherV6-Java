@@ -1,471 +1,1094 @@
 # Cypher
 
-A Minecraft **1.8.9** Forge client, forked from [KeystrokesMod](https://github.com/KeystrokesMod/KeystrokesMod) V5.
+A Minecraft **1.8.9** Forge utility client, forked from [KeystrokesMod](https://github.com/KeystrokesMod/KeystrokesMod) V5.
 
-It started life as an on-screen WASD/mouse overlay and grew into a full utility client: an
-animated click GUI, 80 modules, per-module keybinds, switchable profiles, a runtime script
-engine, five languages, and a HUD you can move around.
+This is the complete source tree. Build it with Gradle, drop the jar into `.minecraft/mods`, and the
+client attaches through Forge's mixin system — no launcher patching, no separate core mod.
 
-This repository is the complete source tree. Build it with Gradle, drop the jar into
-`.minecraft/mods`, and the client attaches through Forge's mixin system — no launcher
-patching, no separate core mod.
+- **Target**: Minecraft 1.8.9 / Forge `11.15.1.2318-1.8.9`
+- **Language**: Java 8 (see [JDK 8 is mandatory](#jdk-8-is-mandatory))
+- **Modules**: 81 registered across 11 categories
+- **Arch**: mixin-injected event bus + reflective utility layer + runtime script engine
 
 ---
 
 ## Contents
 
-- [Requirements](#requirements)
+**Start here**
+
+- [Quick start](#quick-start)
+- [JDK 8 is mandatory](#jdk-8-is-mandatory)
+- [Repo layout](#repo-layout)
 - [Building](#building)
 - [Installing](#installing)
-- [First run](#first-run)
+
+**For module authors**
+
+- [The module lifecycle](#the-module-lifecycle)
+- [Writing your first module](#writing-your-first-module)
+- [Settings](#settings)
+- [Sub-modes](#sub-modes)
+- [The event bus](#the-event-bus)
+- [Event reference](#event-reference)
+- [Utility API](#utility-api)
+- [Adding a mixin](#adding-a-mixin)
+- [Click GUI internals](#click-gui-internals)
+- [Scripting](#scripting)
+
+**Reference**
+
 - [Commands](#commands)
 - [Files it writes](#files-it-writes)
-- [Keystroke overlay](#keystroke-overlay)
-- [Scripts](#scripts)
-- [Modules](#modules)
-- [Project layout](#project-layout)
+- [Module list](#module-list)
+- [Notable modules](#notable-modules)
 - [Dependencies](#dependencies)
-- [Notes and gotchas](#notes-and-gotchas)
+- [Known gotchas](#known-gotchas)
 - [Credits and licence](#credits-and-licence)
 
 ---
 
-## Requirements
+## Quick start
 
-| | |
-|---|---|
-| Minecraft | 1.8.9 |
-| Forge | `11.15.1.2318-1.8.9` (any 1.8.9 Forge) |
-| Mappings | `stable_20` (in `build.gradle`, not configurable per-build) |
-| Java | **JDK 8** — mandatory, see below |
-| Gradle | 4.7, via the bundled wrapper (do not install it yourself) |
-| Build plugins | ForgeGradle `2.1-SNAPSHOT`, Mixingradle `0.6-SNAPSHOT`, Lombok `1.18.22` |
+```powershell
+# 1. Point at a JDK 8 (session-scoped)
+$env:JAVA_HOME="$env:USERPROFILE\Downloads\jdk8u504-b01"
+$env:Path="$env:JAVA_HOME\bin;$env:Path"
+java -version          # must print 1.8
 
-### Why JDK 8 specifically
+# 2. Build
+.\gradlew.bat build --offline      # -> build\libs\cypher-v2.jar
+
+# 3. Install
+Copy-Item build\libs\cypher-v2.jar "$env:APPDATA\.minecraft\mods\"
+```
+
+Then launch Minecraft with Forge `1.8.9-11.15.1.2318`, and press **`6`** for the click GUI.
+
+For a dev loop, `.\gradlew.bat runClient` launches a dev instance with the client already loaded —
+much faster than rebuilding and copying the jar each time.
+
+---
+
+## JDK 8 is mandatory
 
 Two independent reasons, both fatal:
 
-1. `build.gradle` sets `sourceCompatibility`/`targetCompatibility` to `1.8`, and the mixin
+1. `build.gradle` pins `sourceCompatibility`/`targetCompatibility` to `1.8`, and the mixin
    manifest declares `compatibilityLevel: JAVA_8`.
 2. ForgeGradle 2.1 and Gradle 4.7 predate the module system. On a modern JDK the build dies
-   during plugin resolution, before it ever reaches your code:
+   during *plugin resolution*, before it reaches any of your code:
 
    ```
    * What went wrong:
    Could not create service of type ScriptPluginFactory using BuildScopeServices.createScriptPluginFactory()
    ```
 
-   That error has nothing to do with your code — it means "wrong Java". Point `JAVA_HOME`
-   at a JDK 8 install and it goes away.
+   That error has nothing to do with your code — it means "wrong Java". Point `JAVA_HOME` at a
+   JDK 8 install and it disappears.
 
 At runtime you also need a **JDK, not a JRE**, if you use the script engine: it calls
-`ToolProvider.getSystemJavaCompiler()` to compile scripts on load.
+`ToolProvider.getSystemJavaCompiler()` to compile scripts on load. See [Scripting](#scripting).
+
+---
+
+## Repo layout
+
+```
+.
+├── build.gradle                    ForgeGradle 2.1, MixinGradle 0.6, Lombok 1.18.22
+├── gradle/wrapper/                 Gradle 4.7 wrapper (jar is committed — the build needs it)
+├── libraries/                      3 jars embedded into the output (also committed)
+├── .github/workflows/gradle.yml    CI: JDK 8, ./gradlew build, artifact upload
+├── dependencies.txt                generated dependency dump
+├── src/main/java/keystrokesmod/
+│   ├── Client.java                 @Mod entry point. Owns the event bus, dispatch, managers
+│   ├── Const.java                  NAME / VERSION / VERSION_URL / CHANGELOG
+│   ├── anticrack/                  anti-crack stub
+│   ├── clickgui/                   GuiScreen + component tree (13 files)
+│   ├── dynamic/                    Dynamic interface (init/exit lifecycle)
+│   ├── event/                      46 event classes in 5 groups
+│   ├── eventbus/                   EventBus, EventDispatcher, CancellableEvent, @EventListener
+│   ├── keystroke/                  WASD + mouse overlay, its config screen, /keystrokesmod
+│   ├── mixins/
+│   │   ├── MixinLoader.java        IFMLLoadingPlugin — mixin bootstrap
+│   │   └── impl/                   57 mixin classes (client/entity/gui/network/render/world/event)
+│   ├── module/
+│   │   ├── Module.java             base class: state, bind, settings, lifecycle
+│   │   ├── ModuleManager.java      registration list — the source of truth for what ships
+│   │   ├── setting/                Setting base + 8 implementations + ModeOnly helper
+│   │   └── impl/                   11 category packages
+│   ├── performance/                FastLightUpdater (block light updates off the main thread)
+│   ├── script/                     runtime Java script engine (compile, load, invoke)
+│   └── utility/                    Utils, RotationUtils, MoveUtil, Reflection, render, fonts,
+│                                   profiles, i18n, clicks, aim, packet, socks (23 files)
+└── src/main/resources/
+    ├── mcmod.info                  Forge mod metadata (stale — see gotchas)
+    ├── mixins.cypher.json          mixin manifest, 50 client mixins + refmap name
+    └── assets/keystrokesmod/       fonts, i18n, images, shaders, sounds, stafflists, textures
+```
+
+### Why some jars are committed
+
+`.gitignore` ignores `*.jar` so build output never lands in history. Two paths are whitelisted
+because the build genuinely cannot run without them:
+
+- `gradle/wrapper/gradle-wrapper.jar` — without it `./gradlew` cannot bootstrap itself
+- `libraries/*.jar` — `build.gradle` references these by relative path via `implementation files(...)`
+
+`build/` and `mods/` stay ignored. If you ever swap those libraries for a download task, remove
+the whitelist lines rather than leaving them behind as dead config.
 
 ---
 
 ## Building
 
-### 1. Point at a JDK 8
-
-In PowerShell, for the current session only:
-
-```powershell
-$env:JAVA_HOME="$env:USERPROFILE\Downloads\jdk8u504-b01"
-$env:Path="$env:JAVA_HOME\bin;$env:Path"
-java -version      # must print 1.8
-```
-
-On macOS/Linux, export `JAVA_HOME` to a JDK 8 directory instead. To make it permanent on
-Windows, set `JAVA_HOME` as a user environment variable.
-
-### 2. Build
-
-```powershell
-.\gradlew.bat compileJava --offline     # fast type-check, no jar
-.\gradlew.bat build --offline           # full build -> build\libs\cypher-v2.jar
-.\gradlew.bat runClient                 # launch a dev instance with the client loaded
-```
-
-Equivalent on Linux/macOS: `./gradlew compileJava --offline`.
-
-Useful variations:
-
 | Command | What it does |
 |---|---|
-| `.\gradlew.bat build` | Full build, skips the cache-only fast path (use after changing a dependency) |
-| `.\gradlew.bat clean build` | Wipes `build/` first — use when a mixin refmap looks stale |
-| `.\gradlew.bat jar` | Jar only, skips the reobf/sources chain if you only want the artifact |
-| `.\gradlew.bat copyDep` | Dumps the runtime classpath into `dependencies/` for manual inspection |
-| `.\gradlew.bat --stop` | Kills the Gradle daemon (see troubleshooting) |
+| `.\gradlew.bat compileJava --offline` | Fast type-check, no jar. Use this in a dev loop |
+| `.\gradlew.bat build --offline` | Full build → `build\libs\cypher-v2.jar` |
+| `.\gradlew.bat runClient` | Launch a dev instance with the client loaded |
+| `.\gradlew.bat clean build` | Wipe `build/` first — use when a mixin refmap looks stale |
+| `.\gradlew.bat jar` | Jar only, skips the reobf/sources chain |
+| `.\gradlew.bat copyDep` | Dump the runtime classpath into `dependencies/` |
+| `.\gradlew.bat --stop` | Kill the Gradle daemon |
 
-`--offline` works once ForgeGradle and the mixin dependencies are in `~/.gradle`. The
-first build always needs network access.
+`--offline` works once ForgeGradle and the mixin deps are in `~/.gradle`. The first build always
+needs network access.
 
-### 3. What you get
-
-`build/libs/cypher-v2.jar` — a single self-contained jar. The three bundled libraries from
-`libraries/` are exploded into it via the `embed` configuration, so there is nothing else
-to install.
+**Output**: `build/libs/cypher-v2.jar` — one self-contained jar. The three `libraries/` jars are
+exploded into it via the `embed` configuration, so there is nothing else to install.
 
 ### Troubleshooting
 
-**Build fails with `Could not create service of type ScriptPluginFactory`**
-Wrong Java. `java -version` should say 1.8.
+**`Could not create service of type ScriptPluginFactory`** — wrong Java. `java -version` must say 1.8.
 
-**`libraries/*.jar` is "in use" and cannot be deleted or replaced**
-A Gradle daemon is holding the jar open. Run `.\gradlew.bat --stop`, or kill the leftover
-`java.exe` from Task Manager. This bites most often on Windows, where a locked file cannot
-be overwritten by the next build either.
+**`libraries/*.jar` is "in use" and cannot be replaced** — a Gradle daemon holds the jar open.
+Run `.\gradlew.bat --stop`, or kill the leftover `java.exe`. This bites hardest on Windows, where
+a locked file cannot be overwritten by the next build either.
 
-**Mixin injection fails at runtime, or a module is silently inert**
-The refmap went stale. `mixins.cypher.json` points at `mixins.cypher.refmap.json`, generated
-at build time. If you moved an injection to a different method, run
-`.\gradlew.bat clean build` so it is regenerated.
-
-**First build hangs or fails downloading ForgeGradle snapshots**
-ForgeGradle 2.1 pulls `2.1-SNAPSHOT` artifacts that occasionally rotate out of the Forge
-maven. Retry; if it persists, clear `~/.gradle/caches/modules-2` and rebuild online.
+**Mixin injection fails at runtime, or a module is silently inert** — the refmap went stale.
+`mixins.cypher.json` points at `mixins.cypher.refmap.json`, generated at build time. If you moved
+an injection to a different method, run `clean build`.
 
 ---
 
 ## Installing
 
-Copy `build/libs/cypher-v2.jar` into your `.minecraft/mods` folder next to Forge
-`1.8.9-11.15.1.2318`. That is the whole install.
+Copy `build/libs/cypher-v2.jar` into `.minecraft/mods` alongside Forge `1.8.9-11.15.1.2318`.
+That is the entire install.
 
-- Back up any existing client jar — they replace each other, so only one can be loaded.
-- The jar declares `modid = "fullbright"` in `Client.java`, which is what Forge uses for its
-  own bookkeeping. Cosmetic only.
-- The client is client-side. It sends nothing to any third party except where a module
-  explicitly does (Hypixel API lookups, OpenAI, Discord — see [Notes](#notes-and-gotchas)).
+- Back up any existing client jar — they replace each other, only one can load.
+- `Client.java` declares `modid = "fullbright"`. That is what Forge uses for its bookkeeping;
+  cosmetic only, and unrelated to `mcmod.info`.
+- Client-side. Network traffic only where a module explicitly does it (Hypixel API, OpenAI,
+  Discord) — see [Known gotchas](#known-gotchas).
 
 ---
 
-## First run
+## The module lifecycle
 
-Launch Minecraft with the jar installed and you will see the keystroke overlay in the
-bottom-left corner.
+Everything shippable is a subclass of `keystrokesmod.module.Module`. The base class is **not
+abstract and has no abstract methods** — you override only what you need.
 
-Press **`6`** to open the click GUI (that is the `Gui` module's default bind, stored as
-LWJGL keycode 54). It disables itself immediately after opening — you toggle it, not hold it.
+### State
 
-### In the click GUI
+```java
+Module.isEnabled()          // Lombok @Getter on `enabled`
+Module.setEnabled(boolean)
+Module.hidden               // @Getter/@Setter — hides from the HUD bind list, NOT the GUI
+Module.canBeEnabled         // public field, set directly
+Module.canBeEnabled()       // final method — also false when the module's script failed
+Module.ignoreOnSave         // public field — skip this module when saving profiles
+Module.moduleCategory()     // the category accessor (note: NOT getCategory())
+Module.getName()            // immutable ctor arg
+Module.getPrettyName()      // i18n + `.rename` override aware
+Module.getInfo()            // short right-hand status string; override this
+Module.getToolTip()         // shown on hover
+Module.getKeycode()         // 0 = unbound; >= 1000 means "mouse button (code - 1000)"
+Module.getSettings()        // ArrayList<Setting>, registration order preserved
+```
+
+### Constructors
+
+```java
+super(name, category)
+super(name, category, toolTip)
+super(name, category, keycode)
+super(name, category, keycode, toolTip)   // terminal
+```
+
+> **Known defect**: the 2-arg `super(name, category)` overload at `Module.java:68` calls
+> `this(name, category, null)`, which resolves to the `String toolTip` overload with a `null`
+> tooltip. It compiles and works, but a `null` tooltip can NPE in `Component.drawScreen()` when
+> hovered. Prefer `super(name, category, (String) null)` if you want no tooltip at all, and prefer
+> a real tooltip string anyway — most modules have one.
+
+Constructing a module increments `Client.moduleCounter` **unless** the instance is a `SubMode`.
+The constructor also assigns the `protected static mc` field, so `mc` is usable from any subclass.
+
+### Overridable hooks
+
+```java
+onEnable()      throws Throwable   // called from enable(), after bus registration
+onDisable()     throws Throwable   // called from disable(), before unregistration
+onUpdate()      throws Throwable   // every tick, if enabled — see Client.onTick(PreTickEvent)
+guiUpdate()     throws Throwable   // every tick, but ONLY while a ClickGui is open
+guiButtonToggled(ButtonSetting b)  // a method-button ButtonSetting was clicked
+getInfo()                         // status string in the GUI
+getRawPrettyName() / getRawPrettyInfo()
+```
+
+There is **no** `onRender2DEvent()` / `onRender3DEvent()` / `onPreUpdate()`. Rendering and
+per-tick work are done by registering `@EventListener` methods — see
+[The event bus](#the-event-bus).
+
+### Final methods you must not override
+
+`enable()`, `disable()` and `canBeEnabled()` are `final`. They do the bookkeeping (bus
+registration, notification, toggle sound) and then call your `onEnable()`/`onDisable()`.
+
+`enable()`:
+1. returns early if `!canBeEnabled()` or already enabled
+2. sets `enabled = true`, adds itself to `ModuleManager.organizedModules`
+3. routes to `scriptManager` if it is a script, otherwise `EVENT_BUS.register(this)` + `onEnable()`
+4. wraps the whole body in try/catch → `Utils.handleException`
+
+`toggle()` additionally plays the toggle sound and fires a notification, both gated on
+settings in the `Settings` / `Notifications` modules.
+
+### Keybind handling
+
+`keybind()` is called for every module where `canBeEnabled()`, **only when `mc.currentScreen == null`**.
+It toggles on the *rising edge* of the key so holding a bind does not strobe the module. A keycode
+`>= 1000` is interpreted as a mouse button (`keycode - 1000`). An exception inside the check
+zeroes the bind rather than spamming errors.
+
+---
+
+## Writing your first module
+
+1. Create `src/main/java/keystrokesmod/module/impl/<category>/YourModule.java`.
+2. Extend `Module`, call `super(...)`, register settings.
+3. Do work in `onUpdate()` or an `@EventListener` method.
+4. Add one line to `ModuleManager.register()`.
+
+A minimal working example:
+
+```java
+package keystrokesmod.module.impl.movement;
+
+import keystrokesmod.module.Module;
+import keystrokesmod.module.setting.impl.ButtonSetting;
+import keystrokesmod.module.setting.impl.SliderSetting;
+
+public class ExampleModule extends Module {
+    private final ButtonSetting enabled = new ButtonSetting("Enabled", true);
+    private final SliderSetting speed = new SliderSetting("Speed", 1.0, 0.1, 3.0, 0.1);
+
+    public ExampleModule() {
+        super("Example", category.movement, "Shows the shape of a module.");
+        registerSetting(enabled);
+        registerSetting(speed);
+    }
+
+    @Override
+    public void onEnable() {
+        // subscribe to the bus here if you need events
+    }
+
+    @Override
+    public void onUpdate() {
+        if (enabled.isToggled()) {
+            Utils.setSpeed(speed.getInput());
+        }
+    }
+
+    @Override
+    public String getInfo() {
+        return String.format("%.1f", speed.getInput());
+    }
+}
+```
+
+Then in `ModuleManager.register()`, inside the matching `// movement` block:
+
+```java
+this.addModule(new ExampleModule());
+```
+
+That single line is all that is required. The click GUI row, keybind handling, profile
+persistence, search, export/import and HUD entry are all derived from it. `register()` sorts the
+final list by `getPrettyName()`, so declaration order does **not** determine GUI order.
+
+---
+
+## Settings
+
+All settings extend `keystrokesmod.module.setting.Setting`, which has exactly **one** abstract
+method: `loadProfile(JsonObject)`. Types that also implement `InputSetting` participate in the
+shared persistence path automatically.
+
+| Class | Use for | Notes |
+|---|---|---|
+| `ButtonSetting` | boolean toggle, or a "run this" action | `Runnable method` ctor makes it an action button (GUI shows `[=]`, never persisted) |
+| `ModeSetting` | enum-like choice | `getInput()` returns the **index widened to double** — cast it |
+| `SliderSetting` | numeric range | clamps to `[min, max]` and snaps to the `intervals` grid |
+| `ColorSetting` | packed ARGB int | opens the HSV picker in the GUI; alpha lives in the top byte |
+| `DescriptionSetting` | static explanatory text | `loadProfile` is a deliberate no-op |
+| `ModeValue` | sub-mode groups | see [Sub-modes](#sub-modes) |
+| `SubMode` / `LiteralSubMode` | a mode that owns its own settings | extends `Module`, not `Setting` |
+
+### The `ModeSetting` cast trap
+
+`ModeSetting` implements `InputSetting`, whose `getInput()` returns `double` — so the selected
+option comes back as `1.0`, not `1`. **Always cast:**
+
+```java
+int idx = (int) mode.getInput();               // correct
+String name = mode.getPrettyOptions()[idx];    // correct
+// String name = mode.getPrettyOptions()[mode.getInput()];   // does not compile
+```
+
+Real examples in-tree: `ModeComponent.java:30`, `ClickGui.java:104`, `ClientTheme.java:54`,
+`Gui.java:30`, `Settings.java:51`.
+
+### Conditional visibility
+
+Every setting takes a `Supplier<Boolean> visibleCheck` in its longer constructors, and
+`setting.visibleCheck` is a public mutable field. Use the `ModeOnly` helper rather than writing
+lambdas by hand — it wraps an `InputSetting` and a set of active mode indices:
+
+```java
+// visible only when "Mode" is index 1 or 2
+new SliderSetting("Range", 4.0, 1.0, 6.0, 0.5, new ModeOnly(mode, 1, 2))
+
+// and additionally gated on another button
+new ModeOnly(mode, 1, 2).extend(someButton)
+
+// the inverse — visible only when NOT one of those modes
+new ModeOnly(mode, 1, 2).reserve()
+```
+
+`ModeOnly` also has a constructor matching `ModeValue` submodes **by name**:
+
+```java
+new ModeOnly(colorMode, "Distance", "Health")
+```
+
+### Registering and unregistering
+
+```java
+registerSetting(Setting)                    // single
+registerSetting(Setting...)                 // varargs
+registerSetting(Iterable<Setting>)          // for a collection
+unregisterSetting(Setting)
+```
+
+`registerSetting` is `synchronized` and throws `RuntimeException` on a duplicate (tracked in a
+`WeakHashSet`). It also calls `setting.setParent(this)`, which is what makes profile saving work.
+
+---
+
+## Sub-modes
+
+`ModeValue` is the mechanism behind `ESP`'s four draw styles and four colour rules. It is a
+`Setting` *and* an `InputSetting`, so it looks like a mode dropdown but its options are full
+`Module` instances that carry their own settings.
+
+```java
+private final ModeValue mode;
+private final ModeValue colorMode;
+
+public ESP() {
+    super("ESP", category.render, "See entities through walls.");
+
+    registerSetting(mode = new ModeValue("Mode", this)
+            .add(new EspBoxMode(this))
+            .add(new Esp2DMode(this))
+            .add(new Esp2DMode(this))     // each may declare its own settings
+    );
+
+    registerSetting(colorMode = new ModeValue("ColorMode", this)
+            .add(new EspDistanceColorMode(this))
+            .add(new EspHealthColorMode(this))
+    );
+}
+```
+
+How `add()` behaves — this is the part that surprises people:
+
+1. Registers the submode with `ModuleManager` via `subMode.register()`.
+2. Rewrites each of the submode's settings' `visibleCheck` to
+   `selectedSubmode == thisSubmode && originalCheck()`, and marks them `viewOnly = true`.
+3. Queues them so `setParent()` forwards them to the **real** parent module.
+
+That is why a submode's settings do not need any manual GUI wiring, and why they persist with
+the parent module rather than as separate entities.
+
+### The `SubMode` contract
+
+```java
+public class EspBoxMode extends EspMode {          // EspMode extends SubMode<ESP>
+    public EspBoxMode(ESP parent) {
+        super("Box", parent);
+        registerSetting(new ButtonSetting("Fill", false));
+    }
+
+    @Override public void onRender3D(Render3DEvent e) { /* ... */ }
+}
+```
+
+- `SubMode<T extends Module>` holds `public final T parent`.
+- Its `getName()` is `"Parent$name"`, and its `moduleCategory()` equals the parent's.
+- `Module`'s constructor skips `moduleCounter++` for submodes.
+- `CategoryComponent` skips submodes when listing a category, so they never appear as their own row.
+
+Drive the active submode from the parent:
+
+```java
+EspMode active = (EspMode) mode.getSelected();   // safe cast — add() only accepts SubMode<?>
+active.render(entity, color);
+```
+
+`ModeValue` also exposes `getSubModeValues()`, `getSelected()`, `setDefaultValue(String)`,
+`nextValue()`, `prevValue()`, `enable()`, `disable()`, and `getIndexInSetting()`.
+Selecting a value disables the previous submode and enables the new one, which is why `ESP`
+calls `mode.enable()` / `colorMode.enable()` in `onEnable()` and the matching calls in
+`onDisable()`.
+
+---
+
+## The event bus
+
+`Client.EVENT_BUS` is a `public static final EventBus`, field-initialised at class load.
+Modules do not touch it directly — `Module.enable()` registers them and `Module.disable()`
+unregisters them, which is why an `@EventListener` method is dead the instant the module is
+disabled.
+
+`EventDispatcher` bridges Forge's bus to the internal one and is initialised last in
+`Client.init()`. Mixins post the events; nothing in `Client` or `Module` calls `post()` directly.
+
+### Handler shape
+
+```java
+@EventListener                              // priority defaults to 0
+public void onSomething(SomeEvent event) { }
+
+@EventListener(priority = -1)                // runs late
+public void onRotation(RotationEvent event) { }
+```
+
+Rules the bus enforces:
+
+- A handler method must take **exactly one** parameter, and it must be an `Event` subtype.
+  Anything else throws `InvalidParameterException` at registration time.
+- `register(Object)` walks the **entire class hierarchy**, so inherited `@EventListener`
+  methods are picked up.
+- Handlers are sorted by `priority()` **descending** — higher priority runs first.
+- `post()` short-circuits when a `CancellableEvent` is cancelled: later handlers never run.
+
+### Cancellation
+
+`CancellableEvent` is the abstract base for anything cancellable:
+
+```java
+public abstract class CancellableEvent extends Event {
+    private boolean cancelled = false;   // @Getter -> isCancelled()
+    public void cancel() { this.cancelled = true; }
+}
+```
+
+Cancelling prevents lower-priority handlers from running. What the cancellation actually *does*
+to the game depends on the posting mixin — check the mixin before assuming.
+
+### Registration API
+
+```java
+Client.EVENT_BUS.register(this);                          // object: scan @EventListener methods
+Client.EVENT_BUS.register(SomeClass.class);               // by class
+Client.EVENT_BUS.register(EventType.class, consumer);     // inline lambda per event type
+Client.EVENT_BUS.unregister(this);
+Client.EVENT_BUS.post(event);
+```
+
+---
+
+## Event reference
+
+46 event classes across 5 groups. All live in `keystrokesmod.event.*`.
+
+### `event.client`
+
+| Event | Base | Payload / accessors |
+|---|---|---|
+| `PreTickEvent` | `Event` | none. Posted at HEAD of `Minecraft.runTick`. Drives `Client.onTick` → every `onUpdate()` |
+| `ClickEvent` | `CancellableEvent` | click coordinates |
+| `RightClickEvent` | `CancellableEvent` | |
+| `MouseEvent` | `CancellableEvent` | `getX/getY/getDx/getDy/getDwheel()`, `getButton()`, `isButtonstate()`, `getNanoseconds()` |
+
+### `event.player`
+
+| Event | Base | Payload / accessors |
+|---|---|---|
+| `PreUpdateEvent` | `CancellableEvent` | none. The main per-tick hook for combat logic |
+| `PostUpdateEvent` | `CancellableEvent` | |
+| `PreMotionEvent` / `PostMotionEvent` | `Event` / `Event` | posted around motion packets |
+| `PreMoveEvent` / `MoveEvent` | `Event` / `CancellableEvent` | `MoveEvent`: `getX()`, `getY()`, `getZ()` |
+| `MoveInputEvent` | `Event` | `getForward()`, `getStrafe()`, `isJump()`, `isSneak()`, `getSneakSlowDown()`; has `cancel()` |
+| `PrePlayerInputEvent` / `PostPlayerInputEvent` | `Event` | input-layer hooks |
+| `RotationEvent` | `Event` | `getYaw()`, `getPitch()`, `getMoveFix()`, `setYaw(float)`, `setPitch(float)`, `isSet()`, `isSmoothBack()`, `noSmoothBack()` |
+| `PreVelocityEvent` | `CancellableEvent` | `getMotionX()`, `getMotionY()`, `getMotionZ()` (ints) |
+| `PostVelocityEvent` | `Event` | none. Fires after the server-applied motion lands |
+| `PreAttackEvent` | `CancellableEvent` | `getEntity()` |
+| `DamageEvent` | `CancellableEvent` | |
+| `JumpEvent`, `SprintEvent`, `StepEvent`, `SafeWalkEvent`, `ScaffoldPlaceEvent` | `Event` / `CancellableEvent` | |
+
+`RotationEvent` is the mechanism for **silent** rotation: set yaw/pitch on the event rather than
+on `mc.thePlayer`, and the camera keeps whatever the mouse set while the server sees the aura
+angle. Call `noSmoothBack()` to stop the client easing back to the mouse angle after the packet.
+`setMoveFix(RotationHandler.MoveFix)` selects the movement-correction strategy.
+
+### `event.network`
+
+| Event | Base | Payload / accessors |
+|---|---|---|
+| `SendPacketEvent` | `CancellableEvent` | `getPacket()` |
+| `ReceivePacketEvent` | `CancellableEvent` | `getPacket()` |
+| `AttackEntityEvent` | `CancellableEvent` | `getTarget()` |
+| `ClientBrandEvent`, `ClientChatReceivedEvent`, `PreConnectEvent` | `Event` / `CancellableEvent` | |
+
+### `event.render`
+
+| Event | Base | Payload |
+|---|---|---|
+| `Render2DEvent` | `Event` | `getPartialTicks()` |
+| `Render3DEvent` | `Event` | `getPartialTicks()` |
+| `PreRenderPlayerEvent`, `PostRenderPlayerEvent`, `PreRenderNameTag` | `Event` | entity |
+| `FOVUpdateEvent`, `EyeHeightEvent`, `SwingAnimationEvent`, `RenderItemEvent`, `RenderContainerEvent`, `DrawBlockHighlightEvent` | mixed | |
+
+`Render2DEvent` is posted after `GuiIngame.renderGameOverlay(F)V`; `Render3DEvent` at the RETURN
+of `EntityRenderer.renderWorldPass`. Both carry partial ticks — use it for interpolation:
+
+```java
+double x = entity.lastTickPosX + (entity.posX - entity.lastTickPosX) * partialTicks;
+```
+
+### `event.world`
+
+`BlockAABBEvent`, `BlockPlaceEvent`, `BlockWebEvent`, `EntityJoinWorldEvent`,
+`PushOutOfBlockEvent`, `WorldChangeEvent` — mostly `CancellableEvent`.
+
+---
+
+## Utility API
+
+### `Utils` — the ones you will actually call
+
+```java
+Utils.nullCheck()                 // TRUE when player AND world are valid. Reads inverted!
+Utils.randomizeDouble(min, max)   // random in range
+Utils.randomizeInt(min, max)
+Utils.randomizeBoolean()
+Utils.correctValue(minSlider, maxSlider)   // keep a min/max slider pair sane
+Utils.sendMessage(text)          // prefixed module chat
+Utils.sendRawMessage(text)       // no prefix
+Utils.sendModuleMessage(module, text)
+Utils.sendDebugMessage(text)
+
+Utils.attackEntity(entity, clientSwing)   // attack, optionally swinging the arm
+Utils.attackEntityNoSwing(entity)
+Utils.sendClick(button, state)            // synthetic mouse click
+Utils.playerSwing()
+
+Utils.inFov(fov, entity)
+Utils.inFov(fov, self, target)
+Utils.holdingSword() / Utils.holdingWeapon()
+Utils.isFriended(entityOrName) / Utils.isEnemy(entityOrName) / Utils.isTeamMate(entity)
+Utils.isHypixel() / Utils.isSkyWars() / Utils.isCraftiGames()
+Utils.getEyePos()                 // script Vec3
+Utils.getTimer()                  // client Timer; set timerSpeed for packet-level slowmo
+Utils.getKeyName(keycode) / Utils.getKeyCode(name)
+Utils.setMouseButtonState(button, held)
+Utils.getCompleteHealth(entityLivingBase)
+Utils.getColorForHealth(health)
+Utils.getChroma(speed, delay...)   // time-based HSV rainbow
+Utils.rnd(value, decimals) / Utils.rnd / Utils.limit / Utils.clamp
+Utils.handleException(throwable[, action[, where]])
+```
+
+> **`Utils.nullCheck()` returns `true` when the player and world are *valid*.** The name reads
+> backwards and it has silently broken several modules. If a module appears inert, check this guard
+> first.
+
+### `RotationUtils`
+
+```java
+RotationUtils.getRotations(entity)                 // float[]{yaw, pitch}
+RotationUtils.getRotations(blockPos)
+RotationUtils.getRotationsPredicated(entity, ticks)
+RotationUtils.rayCast(distance, yaw, pitch)        // MovingObjectPosition
+RotationUtils.rayCastStrict(yaw, pitch, range)
+RotationUtils.rayCastIgnoreWall(yaw, pitch, target)
+RotationUtils.getNearestPoint(bbox, vec3)
+RotationUtils.normalize(yaw)
+RotationUtils.angle(yaw, pitch)
+RotationUtils.getVectorForRotation(pitch, yaw)
+RotationUtils.setRenderYaw(yaw)
+```
+
+### `aim.AimSimulator` — why rotations look human
+
+```java
+AimSimulator.rotMove(target, current, maxDiff)                              // no GCD
+AimSimulator.rotMove(target, current, maxDiff, gcd, accuracy)              // with GCD
+AimSimulator.getGCD()                                                      // sensitivity-derived
+AimSimulator.yawEquals(y1, y2)
+```
+
+`getGCD()` returns a value derived from mouse sensitivity:
+`f = sensitivity * 0.6 + 0.2`, then `f³ * 8 * 0.15`. Servers reconstruct the angle the mouse could
+physically have produced from that granularity, so **a rotation that is not a multiple of the GCD
+is the most obvious tell**. `LBAura` quantises through this on purpose; `KillAura` does not do so
+uniformly. If you write a rotation-based module and want it to hold up, route it through `rotMove`.
+
+`rotMove` also applies an over-move when the remaining delta is small — it decelerates into the
+target instead of snapping, which is what stops the last few degrees from being machine-precise.
+
+### `RenderUtils` / `ColorUtils`
+
+```java
+RenderUtils.drawRect(left, top, right, bottom, color)
+RenderUtils.drawRect2(x, y, width, height, color)
+RenderUtils.drawBoundingBox(bbox, r, g, b[, a])
+RenderUtils.glColor(int) / glColor(r, g, b, a)
+RenderUtils.drawToolTip(text, x, y)
+RenderUtils.renderBlock(blockPos, color, outline, shade)
+
+ColorUtils.setColor(color) / setColor(color, alpha) / resetColor()
+ColorUtils.colorFromInt(int)
+ColorUtils.interpolateColorC(a, b, amount)
+ColorUtils.blend(a, b[, ratio])
+ColorUtils.reAlpha(color, alpha)
+ColorUtils.getColorFromCode(text) / stripColor(text)
+```
+
+For 2D projection in `Render3DEvent`, use `RenderUtils`-style helpers or project the eight bounding
+box corners manually with the current projection matrix. The bounding-box corners must be
+translated by `renderManager.viewerPosX/Y/Z` first, or the box will drift as the camera moves.
+
+### `MoveUtil`, `PacketUtils`, `Reflection`
+
+```java
+MoveUtil.predictedPos(target, motion, from, ticks)
+PacketUtils.sendPacket(packet) / sendPacketNoEvent(packet)
+Reflection.getFields(); Reflection.getMethods(); Reflection.setKeyBindings();
+Reflection.getFields().get("someName").setAccessible(true)
+```
+
+`Reflection` is populated once during `Client.init()` and is how the client reaches private
+vanilla fields. `ReflectionUtils` is the lower-level helper. If a field name is missing, check
+whether `Client.init()` runs before your module is constructed — it does not.
+
+---
+
+## Adding a mixin
+
+57 mixin classes live under `mixins/impl/`, grouped as: `client` 10, `network` 13, `gui` 11,
+`entity` 8, `render` 8, `world` 6, `event` 1.
+
+The manifest (`src/main/resources/mixins.cypher.json`) currently lists **50 client mixins** and
+declares:
+
+```json
+{ "package": "keystrokesmod.mixins.impl",
+  "compatibilityLevel": "JAVA_8",
+  "refmap": "mixins.cypher.refmap.json",
+  "client": [ ... ] }
+```
+
+`MixinLoader` is wired in by `build.gradle`, not by Forge discovery:
+
+```gradle
+clientJvmArgs += '-Dfml.coreMods.load=keystrokesmod.mixins.MixinLoader'
+```
+
+It calls `MixinBootstrap.init()`, adds the configuration, and pins the side to `CLIENT`.
+
+### Three places to touch
+
+1. **The mixin class** in `mixins/impl/<group>/`.
+2. **The manifest** — add the fully-qualified name to `mixins.cypher.json`.
+3. **The refmap** — regenerate with `clean build` if the injection targets obfuscated names.
+
+`post()` from `Client.EVENT_BUS` is what most mixins do:
+
+```java
+@Inject(method = "runTick", at = @At("HEAD"))
+private void onPreTick() {
+    Client.EVENT_BUS.post(new PreTickEvent());
+}
+```
+
+Because mappings are `stable_20`, `method =` takes the *deobfuscated* name. `defaultObfuscationEnv
+searge` lets the refmap translate it at build time.
+
+---
+
+## Click GUI internals
+
+`ClickGui extends GuiScreen`. Thirteen files under `clickgui/`.
+
+### Component tree
+
+- `IComponent` — interface, all methods defaulted except `getParent()`
+- `Component` — abstract base; hover/colour resolution, tooltip queuing
+- `ModuleComponent` — one row per module (implements `IComponent` directly)
+- `CategoryComponent` — a collapsible category panel; owns a `CopyOnWriteArrayList<ModuleComponent>`
+- setting components: `SliderComponent`, `ButtonComponent`, `ModeComponent`, `ModeValueComponent`,
+  `ColorComponent`, `DescriptionComponent`
+- `BindComponent` — the keybind row (never produced by `fromSetting`; `ModuleComponent` appends it)
+
+### Adding a new setting type
+
+`Component.fromSetting` is a hard-coded dispatch chain covering exactly six types
+(`SliderSetting`, `ButtonSetting`, `DescriptionSetting`, `ModeSetting`, `ModeValue`,
+`ColorSetting`) and throws `NoSuchElementException` otherwise. To support a seventh you must:
+
+1. Make it extend `Setting` and implement `loadProfile`.
+2. Write a `Component` subclass (8 px hover row, `onDrawScreen`, `onClick`, `render`).
+3. Add a branch to `Component.fromSetting`.
+
+There is no plugin hook — the dispatch is a plain `if` chain.
+
+### Row layout
+
+`ModuleComponent.updateSetting()` starts at `y + 12` and steps **12 px** per setting, except
+**sliders which are 16 px**. `BindComponent` is 16 px and appended last. Invisible settings are
+skipped during re-layout but still occupy a slot if visibility changes at draw time — override
+`isVisible()` correctly or you will get a blank gap.
+
+### Interaction
 
 | Action | Result |
 |---|---|
-| Left-click a module | Toggle it on/off |
-| Left-click a setting | Cycle a button, advance a mode, drag a slider |
-| Left-click a module's bind | Enter binding mode, then press a key |
-| `0` or `ESC` while binding | Clear the bind |
-| Right-click a module | Hide/unhide its HUD entry |
-| Mouse button 3+ while binding | Bind a mouse button |
-| `ESC` | Close the GUI |
+| Left-click a module row | Toggle it |
+| Right-click a module row | Toggle HUD `hidden` (blocked for `category.profiles`) |
+| Left-click a bind row | Arm bind capture, then press a key |
+| Mouse button 3+ on a bind row | Bind that mouse button (stored as `button + 1000`) |
+| `ESC` or `0` while capturing | Clear the bind, or restore `54` for `Gui` |
+| Left-click a color swatch | Open `ColorPickerScreen` (blocking, HSV, alpha bar) |
+| Left/right-click a mode | Next / previous option; sneak reverses |
+| Wheel over the GUI | Smooth-scroll the category stack |
+| `ESC` | Close |
 
-Binds are stored per profile, so switching profiles switches your whole key layout.
+`ClickGui` maintains `clickHistory`; the category you last touched is moved to the end of the list
+so it draws on top. Categories are created lazily — only `category.legit` is constructed up front,
+because `ClickGui`'s constructor runs before the others can query `ModuleManager.inCategory(...)`.
 
-### Enabled by default
+> `ClickGui.onGuiClosed()` is declared but never invoked. Do not rely on it as a lifecycle hook;
+> `ModuleComponent.onGuiClosed()` is the one that actually fires.
 
-`Command chat`, `AntiBot`, `ClientTheme`, `Optimize` — these are the four the client turns
-on for you at startup.
+---
 
-### GUI module settings
+## Scripting
 
-Theme, font (Minecraft / Product Sans / Tenacity), rainbow outlines, translucent background,
-auto-arrange, tooltips, watermark removal, preview player model, and a reset-position button.
+`.minecraft/keystrokes/scripts/*.java` are compiled at load and appear in the click GUI under
+their own **Scripts** category, next to **Profiles**. Each script becomes a bindable, toggleable
+module.
+
+### Requirements and mechanics
+
+- Needs a **JDK** at runtime — `ToolProvider.getSystemJavaCompiler()` returns `null` on a JRE,
+  and `Manager` reports "Compiler error, JDK not found".
+- Compiled into `%TEMP%/cmF2ZW5fc2NyaXB0cw`, cleaned on launch. Not yours to edit.
+- Your source is wrapped: the engine prepends a fixed import list, then
+  `import keystrokesmod.script.classes.*;`, `...packets.clientbound.*;`, `...packets.serverbound.*;`,
+  and wraps the body in `public class sc_<name>_<random5> extends ScriptDefaults`.
+  Line numbers in error messages are corrected for that offset.
+- The compiled class is loaded in a `URLClassLoader` parented to `Launch.classLoader`.
+- Scripts are registered via `ModuleManager.addModule` like everything else, and `Module.enable()`
+  routes them to `ScriptManager.onEnable()` instead of the event bus.
+
+### What a script gets
+
+Everything on `ScriptDefaults`, grouped into static nested classes:
+
+```java
+client.getPlayer(), client.getWorld(), client.getMotion(), client.getFPS(), client.getSlot()
+client.setSlot(int), client.setSneak(bool), client.setSprinting(bool), client.jump(), client.swing()
+client.getScreen(), client.getServerIP(), client.setSpeed(double), client.setTimer(float)
+client.isFriend(Entity), client.isEnemy(Entity), client.raycastBlock(d), client.raycastEntity(d)
+client.getRotationsToEntity(e), client.getRotationsToBlock(v)
+client.getDisplaySize(), client.getFontWidth(s), client.playSound(name, vol, pitch)
+
+client.inventory.click(slot, button, mode), getChest(), getChestSize(), getStackInSlot(i)
+client.keybinds.isPressed("keyAttack"), setPressed("keySprint", true)
+client.render.text(s, x, y, scale, color, shadow), rect(...), line2D(...), player(e, ...)
+client.util.strip(s), round(d, n), randomInt(a,b), randomDouble(a,b)
+
+modules.getModule(name), getSetting(module, name)
+modules.enable(name), modules.disable(name), modules.isEnabled(name)
+modules.getButton(mod, name), getSlider(mod, name), setSlider(mod, name, v), setMode(...)
+modules.registerButton/registerSlider/registerMode(name, ...)
+modules.getKillAuraTarget(), getBedAuraPosition(), getBedAuraProgress()
+
+reflection            // extends Reflection — all reflective fields
+bridge                // cross-script calls
+world, Vec3, Entity, Block, ItemStack, TileEntity, Json, NetworkPlayer, PlayerState
+CPacket and the serverbound/clientbound packet wrappers (C01..C10, S3E, S12, S27, SPacket)
+```
+
+### Script module hooks
+
+The engine reflectively invokes methods by name and arity:
+
+- `onEnable()` / `onDisable()` — lifecycle
+- anything else you define is callable via `ScriptManager.invoke(name, module, args...)`
+- `getFloat(name, args...)` returns `float[]`, `getBoolean(name, args...)` returns 1/0/-1
+
+Because lookup is by name and parameter count, a typo in a script method name fails silently and
+returns a default. Add a `Bridge` call or log through `client.print` while developing.
 
 ---
 
 ## Commands
 
-Commands are typed in chat behind an **identifier** — `.`, `#` or `@` by default,
-switchable in the `Command chat` module's settings. Everything below assumes `.`.
-
-Run `.help` in game for the built-in list.
-
-### Modules and binds
+Typed in chat behind an **identifier** — `.`, `#` or `@`, switchable in `Command chat`.
+Assumes `.` below. `.help` prints the in-game list.
 
 | Command | Effect |
 |---|---|
-| `.bind <module> <key>` | Bind a key by module name, e.g. `.bind Fly R` |
-| `.binds` | List every module that currently has a bind |
-| `.hide <module>` / `.show <module>` | Hide or restore a module's HUD entry |
-| `.rename <module> <name> [info]` | Override a module's display name and info string |
-| `.panic` | Disable every enabled module at once |
+| `.bind <module> <key>` | Bind a key, e.g. `.bind Fly R` |
+| `.binds` | List every module with a bind |
+| `.hide <module>` / `.show <module>` | Toggle HUD visibility |
+| `.rename <module> <name> [info]` | Override display name and info |
+| `.panic` | Disable every enabled module |
+| `.profiles` / `.p` | List profiles |
+| `.profiles save <name>` | Save state (2–10 alphanumeric chars) |
+| `.profiles load <name>` / `.profiles remove <name>` | Load / delete |
+| `.export <module>` / `.import <module>` | Copy settings to clipboard JSON / load back |
+| `.resetgui` | Reset click GUI position |
+| `.folder` | Open `.minecraft/keystrokes/` |
+| `.clientname <name>` | Override watermark text |
+| `.clientspoofer <brand>` | Spoofed client brand string |
+| `.killmessage <text>` / `.fakechat <text>` | Set those strings |
+| `.clear` / `.debug` / `.ping` / `.update` | Log clear, debug renderer, ping, updater |
+| `.friend <name\|clear>` (`.f`) / `.enemy <name\|clear>` (`.e`) | Friend / enemy lists |
+| `.proxy list\|add\|remove\|clear` | Manage `proxies.txt` |
+| `.setkey <hypixel key>` | Validate and hold a Hypixel API key in memory |
+| `.duels <player>` | Fetch Duels stats (W/L, WLR, winstreak, threat) |
+| `.chat gpt <prompt>` / `.chat gpt setkey <apikey>` | ChatGPT integration |
 
-### Profiles
-
-| Command | Effect |
-|---|---|
-| `.profiles` (`.p`) | List saved profiles |
-| `.profiles save <name>` | Save current state (2–10 alphanumeric chars) |
-| `.profiles load <name>` | Load a profile |
-| `.profiles remove <name>` | Delete a profile |
-
-### Shareable settings
-
-| Command | Effect |
-|---|---|
-| `.export <module>` | Copy that module's settings to the clipboard as JSON |
-| `.import <module>` | Load settings for a module from clipboard JSON |
-
-### Client
-
-| Command | Effect |
-|---|---|
-| `.resetgui` | Reset the click GUI position |
-| `.folder` | Open `.minecraft/keystrokes/` in your file manager |
-| `.clientname <name>` | Override the watermark text |
-| `.clientspoofer <brand>` | Set the spoofed client brand string |
-| `.killmessage <text>` | Set the kill message text |
-| `.fakechat <text>` | Set the fake chat message |
-| `.clear` | Clear the client's on-screen command log |
-| `.debug` | Toggle the debug info renderer |
-| `.ping` | Show server ping |
-| `.update` | Check for and download a newer client jar |
-
-### Friends, enemies, proxies
-
-| Command | Effect |
-|---|---|
-| `.friend <name\|clear>` (`.f`) | Toggle a friend (auto-friends are treated differently by several modules) |
-| `.enemy <name\|clear>` (`.e`) | Toggle an enemy |
-| `.proxy list` | List SOCKS5 proxies from `proxies.txt` |
-| `.proxy add <host:port>` | Add one |
-| `.proxy remove <host:port>` | Remove one |
-| `.proxy clear` | Remove all |
-
-### Integrations
-
-| Command | Effect |
-|---|---|
-| `.setkey <hypixel api key>` | Validate and store a Hypixel API key in memory |
-| `.duels <player>` | Fetch that player's Duels stats (W/L, WLR, winstreak, threat) |
-| `.chat gpt <prompt>` | Send a prompt to ChatGPT |
-| `.chat gpt setkey <apikey>` | Store the OpenAI key in memory |
-| `.chat gpt help` | Show the ChatAI sub-commands |
-
-### Vanilla command
-
-`/keystrokesmod` opens the keystroke overlay's own configuration screen (position, colour,
-mouse buttons on/off).
+Vanilla command `/keystrokesmod` opens the overlay's own config screen.
 
 ---
 
 ## Files it writes
 
-Everything lives under one folder in your game directory:
+Everything under one folder in your game directory:
 
 ```
 .minecraft/keystrokes/
 ├── profiles/           one .json per profile, autosaved every 2 min and on world change
-├── scripts/            your Java scripts (see Scripts)
-├── customCapes/        capes for the CustomCape module
-├── clickPatterns/      recordings for the RecordClick module
-└── proxies.txt         SOCKS5 proxies for the IPTest module
+├── scripts/            your Java scripts
+├── customCapes/        capes for CustomCape
+├── clickPatterns/      recordings for RecordClick
+└── proxies.txt         SOCKS5 proxies for IPTest
 ```
 
-A `default` profile is created on first launch. Deleting the `keystrokes` folder resets
-every setting, bind and profile — it is safe to delete while the game is closed.
+A `default` profile is created on first launch. Deleting the `keystrokes` folder resets every
+setting, bind and profile. Safe to delete while the game is closed.
 
 ---
 
-## Keystroke overlay
+## Module list
 
-The original KeystrokesMod feature, still the thing that draws first: WASD keys and mouse
-buttons with a configurable colour, position and border, plus optional mouse-button row.
+**81 modules across 11 categories.** Four are enabled on startup: `AntiBot`, `Command chat`,
+`ClientTheme`, `Optimize`.
 
-It renders whenever the game has focus and F3 debug is off. Configure it with
-`/keystrokesmod`, or leave it and use the GUI module's watermark/HUD settings.
-
----
-
-## Scripts
-
-`.minecraft/keystrokes/scripts/*.java` are compiled at load time and appear in the click GUI
-under their own **Scripts** category, alongside **Profiles**. Each script becomes a bindable,
-toggleable unit with `onEnable`/`onDisable` and access to the client's event bus and
-reflection helpers.
-
-This needs a **JDK** at runtime (`getSystemJavaCompiler()` returns null on a JRE). Scripts
-compile into a temp directory (`%TEMP%/cmF2ZW5fc2NyaXB0cw`) and are cleaned up on launch;
-that directory is not yours to edit.
-
----
-
-## Modules
-
-**80 modules across 11 categories.** Four are enabled on startup.
+> Category placement comes from each module's own `super(...)` call, not from the `//` comment
+> above it in `ModuleManager.register()` — several comments are misleading. In particular
+> `HitLog` sits under the `// combat` comment but is `category.fun`, `KillMessage` is under
+> `// render` but is `category.other`, `Freecam` is under `// player` but is `category.render`,
+> and `Freelook` is registered in the render block but is `category.legit`.
 
 **client (7)** — Gui, Settings, Language, Notifications, Command chat, Command line, Optimize
 
 **combat (7)** — KillAura, LBAura, RageBot, Reach, AutoClicker, HitBox, HitSelect
 
-**legit (21)** — AuraLB, AutoMine, BedBreakerLB, BedDefenderLB, CoverWall, EspCorners,
-Freelook, FreecamLB, GeneratorESP, GigaLB, ModuleNotification, Murder Mystery,
-NametagsLB, RightSpamLB, SafewalkLB, ToggleSprint, TracersLB, TriggerBot, VelocityLB,
-VelocityNew, WTap
+**legit (21)** — AuraLB, AutoMine, BedBreakerLB, BedDefenderLB, CoverWall, EspCorners, Freelook,
+FreecamLB, GeneratorESP, GigaLB, ModuleNotification, Murder Mystery, NametagsLB, RightSpamLB,
+SafewalkLB, ToggleSprint, TracersLB, TriggerBot, VelocityLB, VelocityNew, WTap
 
 **movement (8)** — Fly, InvMove, KeepSprint, LongJump, NoSlow, Speed, Sprint, TargetStrafe
 
-**render (16)** — BedESP, ClientTheme, CustomCape, CustomFOV, CustomName, FreeLook, Freecam,
-HUD, NoBackground, NoCameraClip, NoHurtCam, Particles, PlayerESP, Potions, TargetHUD,
-Watermark
+**render (17)** — ESP, BedESP, ClientTheme, CustomCape, CustomFOV, CustomName, FreeLook, Freecam,
+HUD, NoBackground, NoCameraClip, NoHurtCam, Particles, PlayerESP, Potions, TargetHUD, Watermark
 
 **world (5)** — AntiBot, BedAura, SafeWalk, Scaffold, Tower
 
 **exploit (5)** — ClientSpoofer, Disabler, ExploitFixer, ModSpoofer, ViaVersionFix
 
-**player (2)** — Blink, ChestStealer
-
 **other (6)** — ChatAI, IPTest, KillMessage, RecordClick, RotationHandler, SlotHandler
+
+**player (2)** — Blink, ChestStealer
 
 **minigames (2)** — Bed Wars, Duels Stats
 
 **fun (1)** — HitLog
 
-### Registered but not listed
+### Written but not registered
 
-A few modules exist in source but are not in `ModuleManager`, so they never load:
-`AirStuck`, `AntiVoid`, `AntiShuffle`, `Animations`, `FakeChat`. Add an `addModule(...)` line
-to `ModuleManager.register()` to enable any of them — the GUI, binds and persistence pick it
-up from there with no other changes.
-
-### PvP and ESP notes
-
-- **`VelocityLB`** reacts to `PostVelocityEvent` (or a rising `hurtTime`) and performs ordinary
-  PvP inputs: jump reset, sprint reset, sneak. Sneaking takes you out of sprint so your *next*
-  hit deals base knock-back instead of the sprint bonus — it does nothing to knock-back you
-  receive. Modes: `Jump reset`, `Sprint jump`, `Sneak`, `Jump + sneak`, `Combined`.
-- **`VelocityNew`** reads the motion the server just applied and drives input against it —
-  face back into the shove (yaw clamped by `Max turn`), counter-strafe, an `A`/`D` shuffle, a `W`
-  tap or a sneak. No packet is cancelled or scaled anywhere in it.
-- **`WTap`** drops `W` for a few milliseconds after a hit and re-presses it, which re-sends the
-  sprint state and lines the next attack up with the knock-back bonus, then optionally flicks
-  sideways. Modes: `W tap`, `W + strafe`, `S tap`, `Combo`.
-- **`EspCorners`** and **`GeneratorESP`** draw in world space during `Render3DEvent` with the
-  depth test off — the same approach `MurderMystery` and `BedESP` use — so no matrix projection
-  is involved. `EspCorners` strokes only the four box corners; `GeneratorESP` walks a cylinder
-  around you on a `Rate` timer and caches the hits.
-- **`Freelook`** is a port of [cxntered/Freelook](https://github.com/cxntered/Freelook). It
-  shares the existing `orientCamera` injection with `FreeLook` rather than adding a second hook,
-  so only one of the two drives the camera. `Snaplook` is the part that matters on strict servers:
-  it pushes the camera angles onto the body so the server-tracked head matches what is rendered.
-- **`ESP`** picks a draw style and a colour rule independently. Styles are sub-modes: `Box`
-  (wireframe with a fill), `2D` (screen-space rectangle built from the eight projected bounding-box
-  corners), `Legacy 2D` (the old two-rail silhouette) and `Glow` (model re-rendered tinted).
-  Colours are `Distance`, `Health`, `Static` and `Rainbow`, with hurt/invisible/friend overrides
-  checked before the colour mode so they win over it.
-- **`LBAura`** is the LiquidBounce-style aura, kept separate from `KillAura` so you can compare
-  them. It picks a target by distance, health, hurt time or yaw, then walks toward the aim point
-  using `AimSimulator.rotMove` with the **GCD** correction — servers reconstruct the angle the mouse
-  could physically have produced, so a rotation that is not a multiple of the sensitivity-derived
-  granularity is the most obvious tell. `Jitter` keeps the aim point off dead centre. Hits go out
-  through `Utils.attackEntity` like a manual click; no packet is cancelled or the hit result edited.
-
-### Adding a module
-
-1. Extend `Module` in `keystrokesmod/module/impl/<category>/`, pass `super(name, category)`,
-   and `registerSetting(...)` whatever it needs.
-2. Implement `onUpdate()`, `onRender2DEvent()` or event-bus handlers.
-3. Register the event bus in your constructor if you use `@EventListener`.
-4. Add one `this.addModule(new YourModule());` line in `ModuleManager.register()`.
-
-The click GUI, keybind handling and profile persistence are all derived from that one line.
+These exist in source but have no `addModule(...)` line, so they never load: `AirStuck`,
+`AntiVoid`, `AntiShuffle`, `Animations`, `FakeChat`. Add one line to `ModuleManager.register()` and
+the GUI, binds and persistence pick it up with no other changes — but expect compile errors, since
+they have not been maintained against the current API.
 
 ---
 
-## Project layout
+## Notable modules
 
-```
-src/main/java/keystrokesmod/
-├── Client.java                 @Mod entry point: FML init, tick + render dispatch
-├── Const.java                  name, version, changelog, update URL
-├── anticrack/                  AntiCrack stub
-├── clickgui/                   ClickGui screen + components (module, bind, slider, mode, button)
-├── dynamic/                    Dynamic interface (init/exit lifecycle)
-├── event/                      client / render / player / world / network event types
-├── eventbus/                   EventBus, EventDispatcher, @EventListener, subscription filtering
-├── keystroke/                  WASD + mouse overlay, its config screen, /keystrokesmod command
-├── mixins/
-│   ├── MixinLoader.java        IFMLLoadingPlugin — mixin bootstrap
-│   └── impl/                   50 mixins + accessors (client, entity, gui, network, render, world)
-├── module/
-│   ├── Module.java             base class: name, category, settings, bind, state
-│   ├── ModuleManager.java      registration list — the source of truth for what ships
-│   ├── setting/                Setting + Button/Mode/Slider/SubMode implementations
-│   └── impl/                   client, combat, legit, movement, render, world, player,
-│                               exploit, fun, other, minigames
-├── performance/                FastLightUpdater (block light updates off the main thread)
-├── script/                     runtime Java script engine (compile, load, invoke)
-└── utility/                    Utils, Reflection, MoveUtil, render helpers, fonts,
-                                profiles, i18n, clicks, aim, packet, socks
+### `LBAura`
 
-src/main/resources/
-├── mcmod.info                  Forge mod metadata
-├── mixins.cypher.json          mixin manifest + refmap name (52 entries)
-└── assets/keystrokesmod/
-    ├── fonts/                  Minecraft, Product Sans, Tenacity, icon
-    ├── i18n/                   5 language JSON files
-    ├── images/                 block icons used by ESP modules
-    ├── shaders/                rrect, rrectGradient, rrectOutline, gaussian (GLSL)
-    ├── sounds/                 toggle and click sounds
-    ├── stafflists/             Hypixel staff name lists
-    └── textures/               capes, watermarks, GUI backgrounds
+The LiquidBounce-style aura, kept **separate** from `KillAura` so the two can be compared. It does
+not replace or wrap `KillAura` (955 lines, with blinking, autoblock and slot-restore behaviour).
 
-libraries/                      jars embedded into the final artifact
-.github/workflows/gradle.yml    CI: JDK 8, ./gradlew build, artifact upload
-```
+What it does differently:
+
+- Picks a target by **distance / lowest health / hurt time / yaw**.
+- Computes the wanted angle, then walks toward it with `AimSimulator.rotMove` using the **GCD**
+  correction, so the angle is one the mouse could physically have produced.
+- `Jitter` randomises the aim point inside the hitbox instead of sitting dead centre.
+- `GCD` and `Ray cast` can be switched off to compare the difference directly.
+- Silent by default: rotations go onto `RotationEvent`, not `mc.thePlayer`. `Lock view` mode
+  writes them to the player instead.
+- Attacks go out through `Utils.attackEntity` exactly like a manual click. **No packet is
+  cancelled and the hit result is never edited.**
+
+`Ray cast: Strict` requires `rayCastStrict` to land on the exact target before committing to a
+hit — a useful guard, at the cost of dropping hits that are geometrically valid.
+
+### `ESP`
+
+Draw style and colour rule are chosen **independently** via two `ModeValue` groups, so you get
+4 × 4 combinations rather than one flattened list.
+
+- Styles: `Box` (wireframe + optional fill), `2D` (screen-space rect from the eight projected
+  bounding-box corners), `Legacy 2D` (two-rail silhouette), `Glow` (model re-rendered tinted).
+- Colours: `Distance`, `Health`, `Static`, `Rainbow`.
+- Overrides are checked **before** the colour mode and win over it: hurt → red, invisible →
+  `Invisible` colour, friends → `Friends` colour. Setting the friend alpha to 0 disables that
+  override without a separate toggle.
+
+Limitations worth knowing: it iterates `playerEntities` only, so non-player living entities are
+never drawn. `Glow` is a tinted `renderEntityStatic` call, not a shader silhouette.
+
+### `VelocityLB`
+
+Reacts to `PostVelocityEvent` (or a rising `hurtTime`) and performs ordinary PvP inputs: jump
+reset, sprint reset, sneak. Modes: `Jump reset`, `Sprint jump`, `Sneak`, `Jump + sneak`,
+`Combined`.
+
+Sneaking takes you out of sprint so your *next* hit deals base knock-back instead of the sprint
+bonus — it does nothing to knock-back you receive.
+
+### `VelocityNew`
+
+Reads the motion the server just applied and drives input against it: face back into the shove
+(yaw clamped by `Max turn`), counter-strafe, an `A`/`D` shuffle, a `W` tap, or a sneak.
+**No packet is cancelled or scaled anywhere in it.**
+
+### `WTap`
+
+Drops `W` for a few milliseconds after a hit and re-presses it, which re-sends the sprint state
+and lines the next attack up with the knock-back bonus, then optionally flicks sideways. Modes:
+`W tap`, `W + strafe`, `S tap`, `Combo`.
+
+### `EspCorners` and `GeneratorESP`
+
+Both draw in **world space** during `Render3DEvent` with the depth test off — the same approach
+`MurderMystery` and `BedESP` use — so no matrix projection is involved. `EspCorners` strokes only
+the four box corners. `GeneratorESP` walks a cylinder around you on a `Rate` timer and caches the
+hits.
+
+### `Freelook` vs `FreeLook`
+
+Two distinct classes in two packages, and the split is forced by Windows: the filesystem is
+case-insensitive, so `FreeLook.java` and `Freelook.java` could not coexist in one directory.
+`Freelook` (legit) shares the existing `orientCamera` injection with `FreeLook` (render) rather
+than adding a second hook, so only one drives the camera at a time. `Snaplook` is the part that
+matters on strict servers — it pushes the camera angles onto the body so the server-tracked head
+matches what is rendered.
 
 ---
 
 ## Dependencies
 
-Three jars live in `libraries/` and are exploded into the final jar by the `embed`
-configuration:
+Three jars live in `libraries/` and are exploded into the output by the `embed` configuration:
 
 | Jar | Why |
 |---|---|
-| `fastutil-core-8.5.14.jar` | primitive collections, used throughout entity/list handling |
+| `fastutil-core-8.5.14.jar` | primitive collections, used throughout entity and event handling |
 | `json-20220924.jar` | config, profile and i18n serialisation |
-| `discord-rpc.jar` | bundled, but currently unreferenced by any source file |
+| `discord-rpc.jar` | bundled, currently unreferenced by any source file |
 
-Plus `commons-io`, `lombok` and `org.jetbrains:annotations` from Gradle, and Forge/LWJGL on
-the Forge side.
+Plus `commons-io`, Lombok `1.18.22`, `org.jetbrains:annotations`, and Forge/LWJGL on the Forge side.
+
+**Lombok is compile-time only** — it is on the `compile` classpath via the buildscript, not the
+runtime classpath. `@Getter`/`@Setter`/`@Data` annotations are not needed at runtime. But this
+means **your IDE must have Lombok plugin enabled**, or `getSettings()`, `isEnabled()`,
+`getX()` on events and dozens of other accessors will appear missing. If you see a wall of "cannot
+find symbol: method getX()", enable the Lombok plugin before touching anything else.
+
+`discord-rpc.jar` being unreferenced means it is dead weight in the output. Removing it is a
+one-line `build.gradle` change plus the file — but check the CI workflow's Discord webhook step
+first, since it posts build artifacts independently of this library.
 
 ---
 
-## Notes and gotchas
+## Known gotchas
 
-**`Utils.nullCheck()` returns `true` when the player and world are *valid*.** It reads
-inverted at a glance and it has been the cause of several modules silently doing nothing.
-If a module seems inert, check that guard first.
+**`Utils.nullCheck()` returns `true` when the player and world are *valid*.** The name reads
+inverted and it is the cause of several modules silently doing nothing.
 
-**API keys live in memory only.** `.chat gpt setkey` and `.setkey` hold their keys in static
-fields for the session; nothing is written to disk or to this repo. Don't paste a key into
-source.
+**Lombok is compile-time only.** Enable the IDE plugin or the API looks nonexistent.
 
-**The auto-updater is currently inert.** `AutoUpdate` parses a GitHub releases JSON from
-`Const.VERSION_URL`, which is an empty string, so both the startup check and `.update` fail
-harmlessly with "Fail to check latest version." Set that constant to a real releases URL to
-switch it on.
+**`ModeSetting.getInput()` returns a `double`.** Always `(int)` cast before indexing.
 
-**`mcmod.info` still describes upstream.** It lists `modid: keystrokes` and the KeystrokesMod
-name/credits, while `Client.java` declares `modid: fullbright`. Forge reads `Client.java`;
-`mcmod.info` is legacy metadata.
+**Category comes from `super(...)`, not the comment.** See the module list above for the four
+mismatched comments.
 
-**The mixin manifest is the contract.** `mixins.cypher.json` lists 52 mixins and accessors
-and points at a build-time-generated refmap. Adding a mixin means adding it in three places:
-the class, the manifest, and (if it targets obfuscated names) a refmap rebuild.
+**`ClickGui.onGuiClosed()` never fires.** Only `ModuleComponent.onGuiClosed()` does.
 
-**Most modules are Hypixel-aware.** A large share of the speed, long-jump, scaffold and
-disabler code branches on `Utils.isHypixel()`. Off Hypixel those modules fall back to their
-generic implementation or no-op, which is expected.
+**API keys live in memory only.** `.chat gpt setkey` and `.setkey` hold keys in static fields for
+the session. Nothing is written to disk or to this repo. Do not paste a key into source.
+
+**The auto-updater is inert.** `AutoUpdate` parses a GitHub releases JSON from `Const.VERSION_URL`,
+which is `""`, so the startup check and `.update` both fail harmlessly with
+"Fail to check latest version." Set that constant to a real releases URL to enable it.
+
+**`mcmod.info` describes upstream.** It lists `modid: keystrokes` and KeystrokesMod credits, while
+`Client.java` declares `modid = "fullbright"`. Forge reads `Client.java`; `mcmod.info` is legacy.
+
+**`ModuleManager.fastPlace` is declared but never assigned** — it is permanently `null`. Same for
+several modules registered without a static field.
+
+**Most modules are Hypixel-aware.** A large share of the speed, long-jump, scaffold and disabler
+code branches on `Utils.isHypixel()`. Off Hypixel those fall back to a generic implementation or
+no-op. That is expected, not a bug.
+
+**The mixin manifest is the contract.** 50 client mixins and a build-time refmap. Adding a mixin
+means three edits: the class, the manifest, and a refmap rebuild if it targets obfuscated names.
+
+**`Const.NAME` is `"Cypher "` with a trailing space.** Intentional for concatenation, but it will
+show up in naive string comparisons.
 
 ---
 
 ## Credits and licence
 
 Forked from [KeystrokesMod](https://github.com/KeystrokesMod/KeystrokesMod) V5 by OFP, Fyu,
-spiderfrog, Yario & Extazz, and qloha. Mixin work is an addition on top of that base.
+spiderfrog, Yario & Extazz, and qloha. Mixin work, the module additions documented here and the
+build tooling are additions on top of that base.
 
 GPL-3.0 — see [`LICENSE`](LICENSE). Upstream KeystrokesMod is © xia__mc.
