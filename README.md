@@ -903,7 +903,7 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 ## Module list
 
-**81 modules across 11 categories.** Four are enabled on startup: `AntiBot`, `Command chat`,
+**82 modules across 11 categories.** Four are enabled on startup: `AntiBot`, `Command chat`,
 `ClientTheme`, `Optimize`.
 
 > Category placement comes from each module's own `super(...)` call, not from the `//` comment
@@ -916,9 +916,9 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 **combat (7)** — KillAura, LBAura, RageBot, Reach, AutoClicker, HitBox, HitSelect
 
-**legit (21)** — AuraLB, AutoMine, BedBreakerLB, BedDefenderLB, CoverWall, EspCorners, Freelook,
-FreecamLB, GeneratorESP, GigaLB, ModuleNotification, Murder Mystery, NametagsLB, RightSpamLB,
-SafewalkLB, ToggleSprint, TracersLB, TriggerBot, VelocityLB, VelocityNew, WTap
+**legit (22)** — AuraLB, AutoMine, BedBreakerLB, BedDefenderLB, CoverWall, EspCorners, Freelook,
+FreecamLB, GeneratorESP, GigaLB, ModuleNotification, Murder Mystery, MurderMysteryV2, NametagsLB,
+RightSpamLB, SafewalkLB, ToggleSprint, TracersLB, TriggerBot, VelocityLB, VelocityNew, WTap
 
 **movement (8)** — Fly, InvMove, KeepSprint, LongJump, NoSlow, Speed, Sprint, TargetStrafe
 
@@ -947,6 +947,26 @@ they have not been maintained against the current API.
 ---
 
 ## Notable modules
+
+### `MurderMysteryV2`
+
+TriggerBot's crosshair attack wrapped in a **2 → attack → 9** key sequence, for Murder Mystery.
+Targets players only — the crosshair has to be on one, and it has to pass the reach, wall and
+friend filters.
+
+The three steps run across separate ticks via a small `Step` state machine (`WAITING` →
+`AFTER_KEY_TWO` → `AFTER_ATTACK` → `WAITING`). Each delay slider is a real gate, so at 0 ms the
+sequence still spans three ticks rather than collapsing into one input batch.
+
+Once a sequence starts it **always runs to completion**, even if the crosshair leaves the target.
+That matters: abandoning it halfway would leave the player holding slot 2 and never send 9.
+
+Key presses go through `KeyBinding.setKeyBindState(key, true)` + `KeyBinding.onTick(key)` +
+release — the same path a real keyboard event takes, so the binding's press time advances and
+vanilla handles the held-slot change and its packet. It deliberately does **not** assign
+`mc.thePlayer.inventory.currentItem`, which would move the slot without ever being a key press.
+
+You are left on slot 9 after the sequence, which is what `Require empty hand` checks before firing.
 
 ### `LBAura`
 
