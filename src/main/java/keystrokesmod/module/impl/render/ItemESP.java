@@ -70,7 +70,7 @@ public class ItemESP extends Module {
     private int drawn;
 
     public ItemESP() {
-        super("ItemESP", category.render, "Highlights dropped items, so you can spot them through walls.");
+        super("ItemESP", category.legit, "Highlights dropped items, so you can spot them through walls.");
 
         this.registerSetting(color = new ColorSetting("Color", new Color(80, 170, 255, 140).getRGB()));
         this.registerSetting(outline = new ButtonSetting("Outline", true, "Strokes the edges of the box."));

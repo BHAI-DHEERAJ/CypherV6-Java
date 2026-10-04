@@ -162,6 +162,7 @@ public class ModuleManager {
         // legit
 this.addModule(bedDefenderLB = new BedDefenderLB());
 this.addModule(auraLB = new AuraLB());
+        this.addModule(new BowAim());
         this.addModule(triggerBot = new TriggerBot());
         this.addModule(new RightSpamLB());
                 this.addModule(new BedBreakerLB());

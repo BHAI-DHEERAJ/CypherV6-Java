@@ -44,6 +44,12 @@ public class RightSpamLB extends Module {
             return;
         }
 
+        // BowAim holds this same key down while drawing. Tapping it mid draw would cancel the draw
+        // and fire on our behalf, so leave it alone until the bow is released.
+        if (BowAim.isUsingUseKey()) {
+            return;
+        }
+
         double cps = Utils.randomizeDouble(minCps.getInput(), maxCps.getInput());
         Utils.sendClick(1, true);
         Utils.sendClick(1, false);

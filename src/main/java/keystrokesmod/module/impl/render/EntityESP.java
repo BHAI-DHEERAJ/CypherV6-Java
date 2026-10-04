@@ -103,7 +103,7 @@ public class EntityESP extends Module {
     private int itemCount;
 
     public EntityESP() {
-        super("EntityESP", category.render, "Highlights players, mobs and dropped items through walls.");
+        super("EntityESP", category.legit, "Highlights players, mobs and dropped items through walls.");
 
         this.registerSetting(players = new ButtonSetting("Players", true));
         this.registerSetting(mobs = new ButtonSetting("Mobs", true, "Hostile and passive living entities."));

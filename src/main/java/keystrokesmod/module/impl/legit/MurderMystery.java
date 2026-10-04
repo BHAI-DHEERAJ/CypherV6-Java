@@ -7,38 +7,12 @@ import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.render.RenderUtils;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.init.Items;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemBow;
 
 import java.awt.*;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 public class MurderMystery extends Module {
-    private static final List<Item> KNIFE_ITEMS = Collections.unmodifiableList(new ArrayList<Item>() {{
-        add(Items.wooden_sword);
-        add(Items.stone_sword);
-        add(Items.golden_sword);
-        add(Items.iron_sword);
-        add(Items.diamond_sword);
-        add(Items.wooden_axe);
-        add(Items.stone_axe);
-        add(Items.golden_axe);
-        add(Items.iron_axe);
-        add(Items.diamond_axe);
-        add(Items.stick);
-        add(Items.blaze_rod);
-        add(Items.stone_shovel);
-        add(Items.diamond_shovel);
-        add(Items.quartz);
-        add(Items.golden_pickaxe);
-        add(Items.carrot_on_a_stick);
-        add(Items.bone);
-        add(Items.shears);
-    }});
-
     private final ButtonSetting alert;
     private final ButtonSetting highlightMurderer;
     private final ButtonSetting highlightBow;
@@ -80,8 +54,8 @@ public class MurderMystery extends Module {
                 continue;
             }
 
-            boolean isMurderer = isMurderer(en);
-            boolean isBow = !isMurderer && isBowHolder(en);
+            boolean isMurderer = MurderRoles.isMurderer(en);
+            boolean isBow = !isMurderer && MurderRoles.isBowHolder(en);
 
             // memory: once detected as a murderer, keep tracking even after they swap their held item
             if (isMurderer && !murderers.contains(en)) {
@@ -128,34 +102,6 @@ public class MurderMystery extends Module {
         murderers.removeIf(en -> en == null || en.isDead || !mc.theWorld.playerEntities.contains(en));
         hasBow.removeIf(en -> en == null || en.isDead || !mc.theWorld.playerEntities.contains(en));
         spotted.removeIf(en -> en == null || en.isDead || !mc.theWorld.playerEntities.contains(en));
-    }
-
-    private boolean isMurderer(EntityPlayer en) {
-        if (en.getHeldItem() == null) {
-            return false;
-        }
-        String name = en.getHeldItem().hasDisplayName()
-                ? Utils.stripColor(en.getHeldItem().getDisplayName()).toLowerCase()
-                : "";
-        if (name.contains("knife") || name.contains("sword") || name.contains("shank")) {
-            return true;
-        }
-        Item item = en.getHeldItem().getItem();
-        return KNIFE_ITEMS.contains(item);
-    }
-
-    private boolean isBowHolder(EntityPlayer en) {
-        if (en.getHeldItem() == null) {
-            return false;
-        }
-        Item item = en.getHeldItem().getItem();
-        if (item instanceof ItemBow) {
-            return true;
-        }
-        String name = en.getHeldItem().hasDisplayName()
-                ? Utils.stripColor(en.getHeldItem().getDisplayName()).toLowerCase()
-                : "";
-        return name.contains("bow");
     }
 
     private void clear() {
