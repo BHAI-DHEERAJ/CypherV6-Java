@@ -132,6 +132,7 @@ public class ModuleManager {
 
         // render
         this.addModule(new ESP());
+        this.addModule(new ItemESP());
         this.addModule(bedESP = new BedESP());
         this.addModule(customCape = new CustomCape());
         this.addModule(customName = new CustomName());
