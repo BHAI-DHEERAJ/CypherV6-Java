@@ -15,8 +15,11 @@ import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.aim.AimSimulator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.monster.EntityMob;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemBow;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.AxisAlignedBB;
@@ -39,10 +42,10 @@ import java.util.List;
  * {@code Min charge} and {@code Max charge}, which is what keeps far targets reachable instead of
  * watching a weak arrow sag into the ground.</p>
  *
- * <p>Drawing and releasing go through {@link Utils#sendClick}, the same path {@code RightSpamLB}
- * uses, rather than a second private right-click implementation. {@code RightSpamLB} stands down
- * while this module is drawing, because two modules toggling {@code keyBindUseItem} in the same
- * tick cancel the draw out.</p>
+ * <p>With {@code Attack} enabled, drawing and releasing go through {@link Utils#sendClick}, the same
+ * path {@code RightSpamLB} uses, rather than a second private right-click implementation.
+ * {@code RightSpamLB} stands down while this module manages bow use, because two modules toggling
+ * {@code keyBindUseItem} in the same tick can interrupt or cancel the draw.</p>
  */
 public class BowAim extends Module {
 
@@ -100,17 +103,20 @@ public class BowAim extends Module {
     private int pressTicks = -1;
     private int lastCharge;
     private long nextShot;
+    private boolean startedDraw;
 
     /**
-     * True while this module is holding {@code keyBindUseItem} down.
+     * True while this module is managing bow use, including the pause between auto-shots.
      *
-     * <p>{@code RightSpamLB} taps the same key, and a tap in the middle of a draw cancels it, so
-     * it needs to know to keep its hands off.</p>
+     * <p>{@code RightSpamLB} taps the same key, and a tap during a draw or cooldown can interrupt
+     * the next arrow, so it needs to know to keep its hands off.</p>
      */
     public static boolean isUsingUseKey() {
         BowAim module = active;
         return module != null && module.isEnabled()
-                && (module.drawTicks >= 0 || module.pressTicks >= 0);
+                && (module.drawTicks >= 0 || module.pressTicks >= 0
+                || (Utils.nullCheck() && module.holdingBow()
+                && (module.attack.isToggled() || mc.thePlayer.isUsingItem())));
     }
 
     public BowAim() {
@@ -119,7 +125,7 @@ public class BowAim extends Module {
 
         this.registerSetting(mode = new ModeSetting("Mode", new String[]{"Normal", "Murderer hit"}, MODE_NORMAL));
         this.registerSetting(attack = new ButtonSetting("Attack", true,
-                "Draws and lets go. Off is aim only, so you release it yourself."));
+                "Automatically draws and releases an arrow at the target. Off only aims."));
         this.registerSetting(autoCharge = new ButtonSetting("Auto charge", true,
                 "Scales draw time with distance; a short draw cannot reach a far target."));
         this.registerSetting(switchBow = new ButtonSetting("Switch bow", true,
@@ -222,8 +228,9 @@ public class BowAim extends Module {
 
         double distance = mc.thePlayer.getDistanceToEntity(target);
         this.lastCharge = requiredCharge(distance);
-        float yaw = PlayerRotation.getYaw(targetPos(target, distance));
-        float pitch = solvePitch(target, yaw);
+        Vec3 aimPoint = targetPos(target, distance);
+        float yaw = PlayerRotation.getYaw(aimPoint);
+        float pitch = solvePitch(target, yaw, aimPoint);
 
         mc.thePlayer.rotationYaw = (float) AimSimulator.rotMove(yaw, mc.thePlayer.rotationYaw,
                 (float) aimSpeed.getInput());
@@ -235,22 +242,36 @@ public class BowAim extends Module {
             releaseIfDrawing();
             return;
         }
+        if (!hasArrowAmmo()) {
+            releaseIfDrawing();
+            return;
+        }
 
         if (!mc.thePlayer.isUsingItem()) {
+            this.drawTicks = -1;
+            if (System.currentTimeMillis() < this.nextShot) {
+                this.pressTicks = -1;
+                return;
+            }
+
             if (this.pressTicks < 0) {
+                this.startedDraw = false;
                 Utils.sendClick(1, true);
                 this.pressTicks = 0;
-                this.nextShot = 0L;
+                this.startedDraw = true;
             } else if (++this.pressTicks > PRESS_GRACE_TICKS) {
-                // The press never turned into a draw, so drop it and retry on a later tick.
+                // The use press was ignored, so release the binding instead of leaving it stuck down.
+                Utils.sendClick(1, false);
                 this.pressTicks = -1;
+                this.startedDraw = false;
             }
-            this.drawTicks = -1;
             return;
         }
 
         this.pressTicks = -1;
-        this.drawTicks = mc.thePlayer.getItemInUseCount();
+        ItemStack bow = mc.thePlayer.getHeldItem();
+        this.drawTicks = bow == null ? 0 : Math.max(0, Math.min(FULL_CHARGE_TICKS,
+                bow.getMaxItemUseDuration() - mc.thePlayer.getItemInUseCount()));
 
         if (this.drawTicks < this.lastCharge) {
             return; // still drawing, not enough power for this distance yet
@@ -267,6 +288,7 @@ public class BowAim extends Module {
 
         Utils.sendClick(1, false);
         this.drawTicks = -1;
+        this.startedDraw = false;
         this.nextShot = System.currentTimeMillis() + (long) shotDelay.getInput();
     }
 
@@ -285,11 +307,13 @@ public class BowAim extends Module {
             double speed = chargePower(this.lastCharge) * arrowSpeed.getInput();
             if (speed > 0.0D) {
                 double vx = target.posX - target.lastTickPosX;
+                double vy = target.posY - target.lastTickPosY;
                 double vz = target.posZ - target.lastTickPosZ;
                 // A second of lead is already absurd; clamping stops a teleport or a knockback
                 // from swinging the aim to the far side of the map.
                 double flightTicks = Math.min(distance / speed, 20.0D);
                 x += vx * flightTicks;
+                y += vy * flightTicks;
                 z += vz * flightTicks;
             }
         }
@@ -323,7 +347,7 @@ public class BowAim extends Module {
      * <p>Returns whichever pitch came closest when nothing lands, so an unreachable shot degrades
      * to roughly aiming at the target instead of pointing at the sky.</p>
      */
-    private float solvePitch(EntityLivingBase target, float yaw) {
+    private float solvePitch(EntityLivingBase target, float yaw, Vec3 predictedTarget) {
         double speed = chargePower(this.lastCharge) * arrowSpeed.getInput();
         if (speed <= 0.0D) {
             return 0.0F;
@@ -331,7 +355,10 @@ public class BowAim extends Module {
 
         net.minecraft.util.Vec3 eye = mc.thePlayer.getPositionEyes(1.0F);
         double expand = hitboxExpand.getInput();
-        AxisAlignedBB box = target.getEntityBoundingBox().expand(expand, expand, expand);
+        double leadY = predictedTarget.y - (target.posY + target.getEyeHeight() * 0.9D);
+        AxisAlignedBB box = target.getEntityBoundingBox().offset(
+                predictedTarget.x - target.posX, leadY, predictedTarget.z - target.posZ)
+                .expand(expand, expand, expand);
 
         float bestPitch = 0.0F;
         double bestMiss = Double.MAX_VALUE;
@@ -364,9 +391,9 @@ public class BowAim extends Module {
     /**
      * Flies a virtual arrow and reports how close it got to {@code box}, or 0.0 on a hit.
      *
-     * <p>Per tick this matches 1.8.9: while airborne {@code Entity.onUpdate} applies {@code -0.08}
-     * and scales y by {@code 0.98}, then {@code EntityArrow.onUpdate} scales all three axes by
-     * {@code 0.99} and adds its own {@code -0.0075}.</p>
+     * <p>Per tick the arrow advances by its current motion, then applies the vanilla {@code 0.99}
+     * drag and {@code -0.05} vertical gravity. Testing the whole movement segment (not just its
+     * endpoint) prevents a fast arrow from skipping through a narrow hitbox between ticks.</p>
      */
     private double simulate(net.minecraft.util.Vec3 eye, float yaw, float pitch, double speed,
                             AxisAlignedBB box) {
@@ -381,23 +408,23 @@ public class BowAim extends Module {
 
         double best = Double.MAX_VALUE;
         for (int step = 0; step < MAX_FLIGHT_STEPS; step++) {
-            mx *= 0.99D;
-            mz *= 0.99D;
-            my = (my - 0.08D) * 0.98D * 0.99D - 0.0075D;
-
             double nx = px + mx;
             double ny = py + my;
             double nz = pz + mz;
 
-            double miss = distanceToBox(nx, ny, nz, box);
-            if (miss <= 0.0D) {
+            if (segmentIntersectsBox(box, px, py, pz, nx, ny, nz)) {
                 return 0.0D;
             }
+
+            double miss = distanceToBox(nx, ny, nz, box);
             best = Math.min(best, miss);
 
             px = nx;
             py = ny;
             pz = nz;
+            mx *= 0.99D;
+            my = my * 0.99D - 0.05D;
+            mz *= 0.99D;
 
             // Once the shot has dropped well below the target there is nothing left to hit.
             if (py < box.minY - 8.0D) {
@@ -405,6 +432,62 @@ public class BowAim extends Module {
             }
         }
         return best;
+    }
+
+    /** Slab intersection test for the whole arrow movement segment, with no per-step allocations. */
+    private static boolean segmentIntersectsBox(AxisAlignedBB box,
+                                                double startX, double startY, double startZ,
+                                                double endX, double endY, double endZ) {
+        double tMin = 0.0D;
+        double tMax = 1.0D;
+
+        double delta = endX - startX;
+        if (delta == 0.0D) {
+            if (startX < box.minX || startX > box.maxX) return false;
+        } else {
+            double t1 = (box.minX - startX) / delta;
+            double t2 = (box.maxX - startX) / delta;
+            if (t1 > t2) {
+                double swap = t1;
+                t1 = t2;
+                t2 = swap;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            if (tMax < tMin) return false;
+        }
+
+        delta = endY - startY;
+        if (delta == 0.0D) {
+            if (startY < box.minY || startY > box.maxY) return false;
+        } else {
+            double t1 = (box.minY - startY) / delta;
+            double t2 = (box.maxY - startY) / delta;
+            if (t1 > t2) {
+                double swap = t1;
+                t1 = t2;
+                t2 = swap;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            if (tMax < tMin) return false;
+        }
+
+        delta = endZ - startZ;
+        if (delta == 0.0D) {
+            return startZ >= box.minZ && startZ <= box.maxZ;
+        }
+
+        double t1 = (box.minZ - startZ) / delta;
+        double t2 = (box.maxZ - startZ) / delta;
+        if (t1 > t2) {
+            double swap = t1;
+            t1 = t2;
+            t2 = swap;
+        }
+        tMin = Math.max(tMin, t1);
+        tMax = Math.min(tMax, t2);
+        return tMax >= tMin;
     }
 
     /** Distance from a point to an AABB, 0 when the point is inside it. */
@@ -520,6 +603,21 @@ public class BowAim extends Module {
         }
     }
 
+    private boolean hasArrowAmmo() {
+        ItemStack bow = mc.thePlayer.getHeldItem();
+        if (mc.thePlayer.capabilities.isCreativeMode
+                || (bow != null && EnchantmentHelper.getEnchantmentLevel(Enchantment.infinity.effectId, bow) > 0)) {
+            return true;
+        }
+
+        for (ItemStack stack : mc.thePlayer.inventory.mainInventory) {
+            if (stack != null && stack.stackSize > 0 && stack.getItem() == Items.arrow) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean holdingBow() {
         ItemStack held = mc.thePlayer.getHeldItem();
         return held != null && held.getItem() instanceof ItemBow;
@@ -536,11 +634,12 @@ public class BowAim extends Module {
     }
 
     private void releaseIfDrawing() {
-        if (this.drawTicks > 0 || this.pressTicks >= 0) {
+        if (this.startedDraw || this.pressTicks >= 0) {
             Utils.sendClick(1, false);
         }
         this.drawTicks = -1;
         this.pressTicks = -1;
+        this.startedDraw = false;
     }
 
     private void reset() {
@@ -548,6 +647,7 @@ public class BowAim extends Module {
         this.pressTicks = -1;
         this.lastCharge = FULL_CHARGE_TICKS;
         this.nextShot = 0L;
+        this.startedDraw = false;
         this.knownMurderers.clear();
     }
 }

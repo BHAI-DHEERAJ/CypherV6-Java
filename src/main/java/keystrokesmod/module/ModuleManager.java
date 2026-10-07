@@ -30,6 +30,7 @@ public class ModuleManager {
     public static AuraLB auraLB;
     public static TriggerBot triggerBot;
     public static BedDefenderLB bedDefenderLB;
+    public static BlockPvP blockPvP;
     public static AutoClicker autoClicker;
     public static HitBox hitBox;
     public static Reach reach;
@@ -161,6 +162,7 @@ public class ModuleManager {
 
         // legit
 this.addModule(bedDefenderLB = new BedDefenderLB());
+this.addModule(blockPvP = new BlockPvP());
 this.addModule(auraLB = new AuraLB());
         this.addModule(new BowAim());
         this.addModule(triggerBot = new TriggerBot());

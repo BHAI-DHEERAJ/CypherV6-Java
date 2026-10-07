@@ -44,8 +44,8 @@ public class RightSpamLB extends Module {
             return;
         }
 
-        // BowAim holds this same key down while drawing. Tapping it mid draw would cancel the draw
-        // and fire on our behalf, so leave it alone until the bow is released.
+        // BowAim owns this key while auto-shooting with a bow, including its inter-shot cooldown.
+        // Tapping it can cancel a draw or start an unwanted draw, so leave it alone.
         if (BowAim.isUsingUseKey()) {
             return;
         }

@@ -7,7 +7,7 @@ client attaches through Forge's mixin system — no launcher patching, no separa
 
 - **Target**: Minecraft 1.8.9 / Forge `11.15.1.2318-1.8.9`
 - **Language**: Java 8 (see [JDK 8 is mandatory](#jdk-8-is-mandatory))
-- **Modules**: 81 registered across 11 categories
+- **Modules**: 86 registered across 11 categories
 - **Arch**: mixin-injected event bus + reflective utility layer + runtime script engine
 
 ---
@@ -903,7 +903,7 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 ## Module list
 
-**82 modules across 11 categories.** Four are enabled on startup: `AntiBot`, `Command chat`,
+**86 modules across 11 categories.** Four are enabled on startup: `AntiBot`, `Command chat`,
 `ClientTheme`, `Optimize`.
 
 > Category placement comes from each module's own `super(...)` call, not from the `//` comment
@@ -916,9 +916,10 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 **combat (7)** — KillAura, LBAura, RageBot, Reach, AutoClicker, HitBox, HitSelect
 
-**legit (22)** — AuraLB, AutoMine, BedBreakerLB, BedDefenderLB, CoverWall, EspCorners, Freelook,
-FreecamLB, GeneratorESP, GigaLB, ModuleNotification, Murder Mystery, MurderMysteryV2, NametagsLB,
-RightSpamLB, SafewalkLB, ToggleSprint, TracersLB, TriggerBot, VelocityLB, VelocityNew, WTap
+**legit (26)** — AuraLB, AutoMine, BedBreakerLB, BedDefenderLB, BlockPvP, BowAim, CoverWall,
+EntityESP, EspCorners, Freelook, FreecamLB, GeneratorESP, GigaLB, ItemESP, ModuleNotification,
+Murder Mystery, MurderMysteryV2, NametagsLB, RightSpamLB, SafewalkLB, ToggleSprint, TracersLB,
+TriggerBot, VelocityLB, VelocityNew, WTap
 
 **movement (8)** — Fly, InvMove, KeepSprint, LongJump, NoSlow, Speed, Sprint, TargetStrafe
 
@@ -968,6 +969,48 @@ vanilla handles the held-slot change and its packet. It deliberately does **not*
 
 You are left on slot 9 after the sequence, which is what `Require empty hand` checks before firing.
 
+### `BlockPvP`
+
+On an uncancelled attack against a nearby opponent, `BlockPvP` makes a chance roll (20% by default;
+wall checking is enabled by default). If selected, it uses a normal hotbar key press to switch from
+sword slot 1 to a placeable block in slot 3, attempts exactly one supported block in the adjacent cell
+toward that opponent, and returns to slot 1. It avoids interfering with Scaffold or SlotHandler and
+skips blocked placements, missing items, friends, teammates, and anti-bot targets. Chance, cooldown,
+target range, placement range, and both slot numbers are configurable.
+
+### `BowAim`
+
+With `Attack` enabled (the default), BowAim waits for the bow's actual charge time, then releases the
+use key so vanilla fires the arrow. It accounts for the game's remaining-use-time counter, observes
+the shot delay, and does not try to auto-fire without arrows unless in creative mode or using Infinity. Turn `Attack`
+off for aim-only mode and manual firing. `RightSpamLB` stands down while BowAim manages a bow so its
+clicks cannot cancel a charge.
+
+### `AuraLB`
+
+`AuraLB` is a visible-rotation, auto-attacking Killaura in the legit category, distinct from the
+combat-category `LBAura`. It selects players (or optionally mobs) by configurable FOV and a target
+range capped at the normal 3-block survival reach, and supports friend, teammate, bot, invisibility,
+and wall filters. The default aim point is upper chest, with neck and torso-center alternatives.
+Rotation steps are sensitivity-quantised and applied to the player's visible view. Attacks use
+unmodified vanilla crosshair hits and the measured hit point must remain within the configured reach
+(maximum 3.0 blocks); no extended reach or fabricated entity hits are used. Auto-attacking is the
+default; `Require attack key` is an optional manual-fire gate. CPS can be randomized, humanized, or
+burst-patterned. Strafe modes include Circle, Left, Right, Adaptive, Zigzag, and Keep distance; they
+redirect movement input without redirecting the visible aim. `Auto strafe` is optional, so by default
+strafe runs while you provide movement input.
+
+This uses normal game reach and attack handling; it is not an anti-cheat bypass or a guarantee of
+compliance with any server's rules.
+
+### `GigaLB`
+
+`GigaLB` is block-clutch utility only; it does not attack entities. It can place while falling over
+void, after a configurable fall distance, or predict an unsupported floor cell ahead and attempt a
+clutch before you step off an edge. The pre-fall check has an adjustable lookahead. Placement range is
+capped at the normal 4.5-block block-interaction range; search radius, rotation style/speed, delay,
+automatic switching to placeable blocks, and swing visibility are configurable.
+
 ### `LBAura`
 
 The LiquidBounce-style aura, kept **separate** from `KillAura` so the two can be compared. It does
@@ -1003,20 +1046,22 @@ Draw style and colour rule are chosen **independently** via two `ModeValue` grou
 Limitations worth knowing: it iterates `playerEntities` only, so non-player living entities are
 never drawn. `Glow` is a tinted `renderEntityStatic` call, not a shader silhouette.
 
-### `VelocityLB`
+### `VelocityLB` and `VelocityNew`
 
-Reacts to `PostVelocityEvent` (or a rising `hurtTime`) and performs ordinary PvP inputs: jump
-reset, sprint reset, sneak. Modes: `Jump reset`, `Sprint jump`, `Sneak`, `Jump + sneak`,
-`Combined`.
+These are separate, mutually exclusive input helpers. Both wait for the local player's applied
+`PostVelocityEvent`, use the matching `PreVelocityEvent` only to classify the impulse, and ignore
+horizontal-zero fall-shaped impulses by default. Neither changes/cancels velocity packets, edits
+`motionX`/`motionZ`, or uses a percentage chance or randomized reaction delay. Key pulses expire on
+a client tick and restore the actual keyboard/mouse state.
 
-Sneaking takes you out of sprint so your *next* hit deals base knock-back instead of the sprint
-bonus — it does nothing to knock-back you receive.
+- `VelocityLB` defaults to a one-tick vanilla jump-key pulse (`Jump reset`) on the post-hit hurt tick.
+It also offers `Sneak tap` and `Jump + sneak`; it checks nearby opponents, movement/ground state,
+liquids, and visibility.
+- `VelocityNew` computes a counter direction from the received horizontal impulse and movement yaw,
+then taps either the opposing strafe key or the strongest opposing movement key. It does not
+turn the camera and, by default, only acts while the player already has a movement key held.
 
-### `VelocityNew`
-
-Reads the motion the server just applied and drives input against it: face back into the shove
-(yaw clamped by `Max turn`), counter-strafe, an `A`/`D` shuffle, a `W` tap, or a sneak.
-**No packet is cancelled or scaled anywhere in it.**
+Using ordinary key inputs does not mean a server permits these assists; check that server's rules.
 
 ### `WTap`
 
