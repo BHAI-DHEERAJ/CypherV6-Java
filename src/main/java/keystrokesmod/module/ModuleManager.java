@@ -71,7 +71,6 @@ public class ModuleManager {
     public static ChatAI chatAI;
     public static ModuleNotification moduleNotification;
     public static Optimize optimize;
-    public static IPTest ipTest;
     public static ToggleSprint toggleSprint;
     public static CommandChat commandChat;
     public static Disabler disabler;
@@ -80,6 +79,7 @@ public class ModuleManager {
     public static SafeWalk safeWalk;
     public static BedWars bedwars;
     public static BedESP bedESP;
+    public static ItemPhysics itemPhysics;
 
     static List<Module> modules = new ArrayList<>();
 
@@ -124,7 +124,6 @@ public class ModuleManager {
         this.addModule(rotationHandler = new RotationHandler());
         this.addModule(slotHandler = new SlotHandler());
         this.addModule(chatAI = new ChatAI());
-        this.addModule(ipTest = new IPTest());
 
         // player
         this.addModule(blink = new Blink());
@@ -183,6 +182,7 @@ this.addModule(new CoverWall());
         this.addModule(new TracersLB());
                 this.addModule(new NametagsLB());
         this.addModule(toggleSprint = new ToggleSprint());
+        this.addModule(itemPhysics = new ItemPhysics());
         this.addModule(moduleNotification = new ModuleNotification());
 
         // exploit

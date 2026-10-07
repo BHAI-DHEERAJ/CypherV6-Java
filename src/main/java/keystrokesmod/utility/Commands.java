@@ -13,7 +13,6 @@ import keystrokesmod.utility.font.IFont;
 import keystrokesmod.utility.profile.Profile;
 import keystrokesmod.utility.profile.ProfileManager;
 import keystrokesmod.utility.render.RenderUtils;
-import keystrokesmod.utility.socks.Socks5Proxy;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiChat;
 import net.minecraft.network.play.client.C01PacketChatMessage;
@@ -32,7 +31,6 @@ import java.util.Objects;
 import keystrokesmod.module.impl.exploit.ClientSpoofer;
 import keystrokesmod.module.impl.minigames.DuelsStats;
 import keystrokesmod.module.impl.other.FakeChat;
-import keystrokesmod.module.impl.other.IPTest;
 import keystrokesmod.module.impl.other.KillMessage;
 
 public class Commands {
@@ -489,49 +487,6 @@ public class Commands {
                 }
 
                 ModuleManager.chatAI.onChat(c.substring(5));
-            } else if (firstArg.equals("proxy")) {
-                IPTest ipTest = ModuleManager.ipTest;
-                if (ipTest == null) {
-                    print(invCom, 1);
-                    return;
-                }
-
-                if (!hasArgs) {
-                    print(invSyn, 1);
-                    return;
-                }
-
-                if (args.get(1).equals("list")) {
-                    List<Socks5Proxy> proxies = ipTest.getProxies();
-                    print("&eProxies:", 1);
-                    if (proxies.isEmpty()) {
-                        print("None", 0);
-                        return;
-                    }
-
-                    for (Socks5Proxy proxy : proxies) {
-                        print(" - " + proxy + (proxy.hasAuthentication() ? " (auth)" : ""), 0);
-                    }
-                } else if (args.get(1).equals("add")) {
-                    if (args.size() != 3) {
-                        print(invSyn, 1);
-                        return;
-                    }
-
-                    print(ipTest.addProxy(args.get(2)) ? "&aAdded proxy " + args.get(2) + "." : "&cInvalid or duplicate proxy.", 1);
-                } else if (args.get(1).equals("remove")) {
-                    if (args.size() != 3) {
-                        print(invSyn, 1);
-                        return;
-                    }
-
-                    print(ipTest.removeProxy(args.get(2)) ? "&aRemoved proxy " + args.get(2) + "." : "&cUnknown proxy.", 1);
-                } else if (args.get(1).equals("clear")) {
-                    ipTest.clearProxies();
-                    print("&aProxies cleared.", 1);
-                } else {
-                    print(invSyn, 1);
-                }
             } else if (!firstArg.equals("help") && !firstArg.equals("?")) {
                 if (firstArg.equals("shoutout")) {
                     print("&eCelebrities:", 1);

@@ -48,6 +48,7 @@
     "render.MixinLayerCape",
     "render.MixinLocale",
     "render.MixinModelBiped",
+    "render.MixinRenderEntityItem",
     "render.MixinRendererLivingEntity",
     "render.RenderManagerAccessor",
     "world.MixinBlock",
