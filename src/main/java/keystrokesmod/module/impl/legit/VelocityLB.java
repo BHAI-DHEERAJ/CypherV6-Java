@@ -22,7 +22,6 @@ import org.jetbrains.annotations.NotNull;
  */
 public class VelocityLB extends Module {
     private static final double MIN_HORIZONTAL_PACKET = 160.0D;
-    private static final int HURT_RESET_TICK = 9;
     private static final int PENDING_HIT_TIMEOUT_TICKS = 4;
     private static final int JUMP_RESET = 0;
     private static final int SNEAK_TAP = 1;
@@ -38,9 +37,12 @@ public class VelocityLB extends Module {
     private final ButtonSetting ignoreLiquid;
     private final ButtonSetting ignoreFallDamage;
     private final ButtonSetting wallCheck;
+    private final ButtonSetting requireHurt;
+    private final ButtonSetting autoSprint;
 
     private final KeyPulse jumpPulse = new KeyPulse();
     private final KeyPulse sneakPulse = new KeyPulse();
+    private final KeyPulse sprintPulse = new KeyPulse();
 
     private int tick;
     private int packetMotionX;
@@ -69,6 +71,10 @@ public class VelocityLB extends Module {
                 "Ignores velocity packets with no horizontal motion and a downward Y impulse."));
         this.registerSetting(wallCheck = new ButtonSetting("Wall check", true,
                 "Only reacts when a nearby opponent is visible."));
+        this.registerSetting(requireHurt = new ButtonSetting("Require hurt timer", true,
+                "Only reset after the hurt animation starts; for servers without it, turn off."));
+        this.registerSetting(autoSprint = new ButtonSetting("Auto sprint", true,
+                "Holds the sprint key during the reset so the jump carries no knockback."));
     }
 
     @Override
@@ -80,6 +86,7 @@ public class VelocityLB extends Module {
     public void onDisable() {
         jumpPulse.release();
         sneakPulse.release();
+        sprintPulse.release();
         clearState();
     }
 
@@ -87,6 +94,7 @@ public class VelocityLB extends Module {
     public void onWorldChange(@NotNull WorldChangeEvent event) {
         jumpPulse.release();
         sneakPulse.release();
+        sprintPulse.release();
         clearState();
     }
 
@@ -128,6 +136,7 @@ public class VelocityLB extends Module {
         tick++;
         jumpPulse.update(tick);
         sneakPulse.update(tick);
+        sprintPulse.update(tick);
 
         if (!pendingHit) {
             return;
@@ -138,10 +147,13 @@ public class VelocityLB extends Module {
         }
 
         int hitAge = tick - pendingSinceTick;
-        if (mc.thePlayer.hurtTime <= 0 || mc.thePlayer.hurtTime > HURT_RESET_TICK) {
-            if (hitAge > PENDING_HIT_TIMEOUT_TICKS) {
-                pendingHit = false;
-            }
+        if (hitAge > PENDING_HIT_TIMEOUT_TICKS) {
+            pendingHit = false;
+            return;
+        }
+        // The hurt timer is set on the very first hurt tick after the status packet; react on it
+        // instead of waiting a couple of ticks, otherwise the knockback is already spent.
+        if (requireHurt.isToggled() && mc.thePlayer.hurtTime <= 0) {
             return;
         }
         pendingHit = false;
@@ -165,6 +177,11 @@ public class VelocityLB extends Module {
 
         boolean acted = false;
         if (doJump) {
+            // A 1.8 forget-jump keeps the knockback: only a sprint-jump overwrites the horizontal
+            // motion, so hold the sprint key for a few ticks around the jump.
+            if (autoSprint.isToggled() && !mc.thePlayer.isSprinting()) {
+                acted |= sprintPulse.press(mc.gameSettings.keyBindSprint, tick, 2);
+            }
             acted |= jumpPulse.press(mc.gameSettings.keyBindJump, tick, 1);
         }
         if (doSneak) {

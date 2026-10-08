@@ -6,8 +6,12 @@ import keystrokesmod.clickgui.components.IComponent;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
 import keystrokesmod.module.impl.client.Gui;
+import keystrokesmod.module.impl.render.ClientTheme;
 import keystrokesmod.module.setting.Setting;
+import keystrokesmod.utility.render.Animation;
+import keystrokesmod.utility.render.Easing;
 import keystrokesmod.utility.render.RenderUtils;
+import keystrokesmod.utility.render.ColorUtils;
 import keystrokesmod.utility.profile.ProfileManagerModule;
 import keystrokesmod.utility.profile.ProfileModule;
 import org.jetbrains.annotations.NotNull;
@@ -25,6 +29,9 @@ public class ModuleComponent implements IComponent {
     private static final int DISABLED_COLOR = new Color(216, 216, 216).getRGB();
     public static final int NEW_ENABLED_COLOR = new Color(255, 255, 255, 0).getRGB();
     public static final int NEW_DISABLED_COLOR = new Color(255, 255, 255).getRGB();
+    private static final int ROW_HEIGHT = 15;
+    private final Animation onAnim = new Animation(Easing.EASE_OUT_QUART, 350);
+    private final Animation hoverAnim = new Animation(Easing.EASE_OUT_EXPO, 200);
     public Module mod;
     public CategoryComponent categoryComponent;
     public int o;
@@ -103,19 +110,23 @@ public class ModuleComponent implements IComponent {
     }
 
     public void render() {
-        if (hovering) {
-            if (ModuleManager.clientTheme.test.isToggled()) {
-                RenderUtils.drawRoundedRectangle(this.categoryComponent.getX(), this.categoryComponent.getY() + o, this.categoryComponent.getX() + this.categoryComponent.gw(), this.categoryComponent.getY() + 16 + this.o, 5, mod.isEnabled() ? Component.NEW_TOGGLE_HOVER_COLOR : Component.NEW_HOVER_COLOR);
-            } else {
-                RenderUtils.drawRoundedRectangle(this.categoryComponent.getX(), this.categoryComponent.getY() + o, this.categoryComponent.getX() + this.categoryComponent.gw(), this.categoryComponent.getY() + 16 + this.o, 8, hoverColor);
+        int x = this.categoryComponent.getX();
+        int y = this.categoryComponent.getY() + this.o;
+        int x2 = this.categoryComponent.getX() + this.categoryComponent.gw();
+        int y2 = y + ROW_HEIGHT;
+
+        if (ModuleManager.clientTheme.test.isToggled()) {
+            renderModern(x, y, x2, y2);
+        } else {
+            if (hovering) {
+                RenderUtils.drawRoundedRectangle(x, y, x2, y + 16, 8, hoverColor);
             }
-        } else if (ModuleManager.clientTheme.test.isToggled() && mod.isEnabled()) {
-            RenderUtils.drawRoundedRectangle(this.categoryComponent.getX(), this.categoryComponent.getY() + o, this.categoryComponent.getX() + this.categoryComponent.gw(), this.categoryComponent.getY() + 16 + this.o, 5, Component.NEW_TOGGLE_DEFAULT_COLOR);
+            v((float) x, (float) y, (float) x2, (float) (y + 15), this.mod.isEnabled() ? this.c2 : -12829381, this.mod.isEnabled() ? this.c2 : -12302777);
         }
-        v((float) this.categoryComponent.getX(), (float) (this.categoryComponent.getY() + this.o), (float) (this.categoryComponent.getX() + this.categoryComponent.gw()), (float) (this.categoryComponent.getY() + 15 + this.o), this.mod.isEnabled() ? this.c2 : -12829381, this.mod.isEnabled() ? this.c2 : -12302777);
-        int button_rgb = ModuleManager.clientTheme.test.isToggled() ? NEW_DISABLED_COLOR : DISABLED_COLOR;
+
+        int button_rgb = ModuleManager.clientTheme.test.isToggled() ? (mod.isEnabled() ? Component.MODERN_TEXT : Component.MODERN_TEXT_DIM) : DISABLED_COLOR;
         if (mod.isEnabled()) {
-            button_rgb = ModuleManager.clientTheme.test.isToggled() ? NEW_ENABLED_COLOR : ENABLED_COLOR;
+            button_rgb = ModuleManager.clientTheme.test.isToggled() ? Component.MODERN_TEXT : ENABLED_COLOR;
         }
         if (this.mod.script != null && this.mod.script.error) {
             button_rgb = INVALID_COLOR;
@@ -123,9 +134,10 @@ public class ModuleComponent implements IComponent {
         if (this.mod.moduleCategory() == Module.category.profiles && !(this.mod instanceof ProfileManagerModule) && !((ProfileModule) this.mod).saved && Client.currentProfile.getModule() == this.mod) {
             button_rgb = UNSAVED_COLOR;
         }
+        String display = ModuleManager.clientTheme.buttonLowerCase.isToggled() ? this.mod.getPrettyName().toLowerCase() : this.mod.getPrettyName();
         GL11.glPushMatrix();
         if (ModuleManager.clientTheme.test.isToggled()) {
-            getFont().drawString(this.mod.getPrettyName(), (float) (this.categoryComponent.getX() + (double) this.categoryComponent.gw() / 2 - getFont().width(this.mod.getPrettyName()) / 2), (float) (this.categoryComponent.getY() + this.o + 4), button_rgb);
+            getFont().drawString(display, (float) (this.categoryComponent.getX() + (double) this.categoryComponent.gw() / 2 - getFont().width(display) / 2), (float) (this.categoryComponent.getY() + this.o + 4), button_rgb);
         } else {
             getFont().drawStringWithShadow(this.mod.getPrettyName(), (float) (this.categoryComponent.getX() + (double) this.categoryComponent.gw() / 2 - getFont().width(this.mod.getPrettyName()) / 2), (float) (this.categoryComponent.getY() + this.o + 4), button_rgb);
         }
@@ -136,6 +148,26 @@ public class ModuleComponent implements IComponent {
                 if (setting == null || setting.isVisible()) {
                     c.render();
                 }
+            }
+        }
+    }
+
+    private void renderModern(int x, int y, int x2, int y2) {
+        boolean enabled = this.mod.isEnabled();
+        this.onAnim.run(enabled ? 1 : 0);
+        this.hoverAnim.run(hovering ? 1 : 0);
+        float hover = (float) this.hoverAnim.getValue();
+
+        RenderUtils.drawRoundedRectangle(x, y, x2, y2, 4, hovering ? Component.MODERN_MODULE_HOVER : Component.MODERN_MODULE_OFF);
+
+        if (enabled) {
+            float alpha = (float) this.onAnim.getValue();
+            Color base = ColorUtils.colorFromInt(Gui.getColor());
+            int top = RenderUtils.setAlpha(base.getRGB(), Math.max(0.3, alpha));
+            int bottom = RenderUtils.setAlpha(base.darker().getRGB(), Math.max(0.3, alpha));
+            RenderUtils.drawRoundedGradientRect(x, y, x2, y2, 4, top, bottom, bottom, top);
+            if (hover > 0.05) {
+                RenderUtils.drawRoundedRectangle(x, y, x2, y2, 4, RenderUtils.setAlpha(new Color(255, 255, 255, 45).getRGB(), hover));
             }
         }
     }

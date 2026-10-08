@@ -5,6 +5,7 @@ import keystrokesmod.clickgui.components.IComponent;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
 import keystrokesmod.module.impl.client.Gui;
+import keystrokesmod.module.impl.render.ClientTheme;
 import keystrokesmod.module.setting.impl.SubMode;
 import keystrokesmod.utility.Timer;
 import keystrokesmod.utility.font.IFont;
@@ -187,7 +188,12 @@ public class CategoryComponent {
             RenderUtils.scissor(0, this.y - 2, this.x + this.width + 4, extra - this.y + 4);
             RenderUtils.drawRoundedRectangle(this.x - 2, this.y, this.x + this.width + 2, extra, 5,
                     Gui.translucentBackground.isToggled() ? TRANSLUCENT_NEW_BACKGROUND : NEW_BACKGROUND);
-            renderer.drawString(this.n4m ? this.pvp : this.categoryName.name(), (float) (this.x + 2), (float) (this.y + 4), NEW_CATEGORY_NAME_COLOR, false);
+            String header = this.n4m ? this.pvp : this.categoryName.name();
+            if (ModuleManager.clientTheme.buttonLowerCase.isToggled()) {
+                header = header.toLowerCase();
+            }
+            renderer.drawString(header, (float) (this.x + this.width / 2.0F - renderer.width(header) / 2.0F), (float) (this.y + 4), NEW_CATEGORY_NAME_COLOR, false);
+            RenderUtils.drawRoundedRectangle(this.x + 10, this.y + this.buttonHeight - 1, this.x + this.width - 10, this.y + this.buttonHeight, 1, Gui.getColor());
         } else {
             RenderUtils.scissor(0, this.y - 2, this.x + this.width + 4, extra - this.y + 4);
             RenderUtils.drawRoundedGradientOutlinedRectangle(
@@ -203,6 +209,8 @@ public class CategoryComponent {
             GL11.glPushMatrix();
             if (!ModuleManager.clientTheme.test.isToggled()) {
                 renderer.drawString(this.categoryOpened ? "-" : "+", (float) (this.x + 80), (float) ((double) this.y + 4.5D), this.categoryOpened ? categoryCloseColor : categoryOpenColor, false);
+            } else {
+                renderer.drawString(this.categoryOpened ? "-" : "+", (float) (this.x + this.width - 15), (float) ((double) this.y + 4.5D), this.categoryOpened ? NEW_CATEGORY_NAME_COLOR : new Color(150, 150, 150).getRGB(), false);
             }
             GL11.glPopMatrix();
 

@@ -7,7 +7,7 @@ client attaches through Forge's mixin system — no launcher patching, no separa
 
 - **Target**: Minecraft 1.8.9 / Forge `11.15.1.2318-1.8.9`
 - **Language**: Java 8 (see [JDK 8 is mandatory](#jdk-8-is-mandatory))
-- **Modules**: 87 registered across 7 categories (combat, render, movement, player, world, minigames, trash)
+- **Modules**: 88 registered across 7 categories (combat, render, movement, player, world, minigames, trash)
 - **Arch**: mixin-injected event bus + reflective utility layer + runtime script engine
 
 ---
@@ -905,7 +905,7 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 ## Module list
 
-**87 modules across 7 categories.** The old `legit` bucket (27 modules) was sorted into the real
+**88 modules across 7 categories.** The old `legit` bucket (27 modules) was sorted into the real
 categories below; every other pre-existing module now sits in `trash`. Nothing was deleted — the
 search box in the click GUI still finds everything. Four modules are enabled on startup:
 `AntiBot`, `Command chat`, `ClientTheme`, `Optimize` (all in `trash`).
@@ -920,19 +920,18 @@ ModuleNotification, NametagsLB, TracersLB
 
 **player (1)** — AutoMine
 
-**world (4)** — BedBreakerLB, BedDefenderLB, CoverWall, GigaLB
+**world (6)** — AutoParkour, AutoTower, BedBreakerLB, BedDefenderLB, CoverWall, GigaLB
 
 **minigames (1)** — Murder Mystery
 
-**trash (60)** — every module that was not part of the curated `legit` set, kept as-is:
+**trash (59)** — every module that was not part of the curated `legit` set, kept as-is:
 AutoClicker, KillAura, LBAura, RageBot, Reach, HitBox, HitSelect, Fly, Speed, Sprint, InvMove,
 KeepSprint, LongJump, NoSlow, TargetStrafe, Scaffold, Tower, SafeWalk, BedAura, AntiBot, ESP,
 Freecam, FreeLook, HUD, BedESP, ClientTheme, CustomCape, CustomFOV, CustomName, NoBackground,
 NoCameraClip, NoHurtCam, Particles, PlayerESP, Potions, TargetHUD, Watermark, Gui, Settings,
 Language, Notifications, Command chat, Command line, Optimize, Disabler, ClientSpoofer, ModSpoofer,
 ExploitFixer, ViaVersionFix, ChatAI, KillMessage, RecordClick, RotationHandler, SlotHandler, Blink,
-ChestStealer, Bed Wars, Duels Stats, HitLog, and the new `AutoParkour` (it ships in `trash` by the
-same rule — flip its `super(...)` line to `category.movement` to surface it there).
+ChestStealer, Bed Wars, Duels Stats, HitLog.
 
 > Category placement comes from each module's own `super(...)` call, not from the `//` comment
 > above it in `ModuleManager.register()` — several comments are misleading. The `trash` panel is

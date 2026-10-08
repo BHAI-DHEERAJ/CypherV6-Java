@@ -160,6 +160,7 @@ public class ModuleManager {
         this.addModule(bedAura = new BedAura());
         this.addModule(scaffold = new Scaffold());
         this.addModule(tower = new Tower());
+        this.addModule(new AutoTower());
 
         // legit
 this.addModule(bedDefenderLB = new BedDefenderLB());
