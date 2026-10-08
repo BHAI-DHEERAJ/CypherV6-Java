@@ -28,7 +28,7 @@ public class Reach extends Module {
     public static ButtonSetting hitThroughBlocks;
 
     public Reach() {
-        super("Reach", Module.category.combat, 0);
+        super("Reach", Module.category.trash, 0);
         this.registerSetting(min = new SliderSetting("Min", 3.1, 0, 6, 0.05));
         this.registerSetting(max = new SliderSetting("Max", 3.3, 0, 6, 0.05));
         this.registerSetting(chance = new SliderSetting("Chance", 100, 0, 100, 1, "%"));

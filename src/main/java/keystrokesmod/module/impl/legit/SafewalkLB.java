@@ -31,7 +31,7 @@ public class SafewalkLB extends Module {
     public SafewalkLB() {
         super(
             "SafewalkLB",
-            category.legit,
+            category.movement,
             "Stops at block edges and pulls you back out of the void."
         );
 

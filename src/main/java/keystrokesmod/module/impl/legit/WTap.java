@@ -55,7 +55,7 @@ public class WTap extends Module {
     private boolean strafeWasDown;
 
     public WTap() {
-        super("WTap", category.legit, "Releases and re-presses W after a hit to re-apply the sprint state, optionally flicking sideways.");
+        super("WTap", category.combat, "Releases and re-presses W after a hit to re-apply the sprint state, optionally flicking sideways.");
 
         this.registerSetting(mode = new ModeSetting("Mode", new String[]{"W tap", "W + strafe", "S tap", "Combo"}, 1));
         this.registerSetting(range = new SliderSetting("Target range", 6, 1, 12, 0.5, "blocks"));

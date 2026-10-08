@@ -21,7 +21,7 @@ public final class SlotHandler extends Module {
     private final SliderSetting switchBackDelay = new SliderSetting("Switch back delay", 100, 50, 1000, 10, "ms", new ModeOnly(mode, 1));
 
     public SlotHandler() {
-        super("SlotHandler", category.other);
+        super("SlotHandler", category.trash);
         this.registerSetting(mode, switchBackDelay);
         this.canBeEnabled = false;
     }

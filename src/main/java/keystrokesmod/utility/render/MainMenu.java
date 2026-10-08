@@ -70,6 +70,7 @@ public final class MainMenu {
         buttonStartY = screen.height / 4 + 62;
 
         final List<GuiButton> buttonList = ((GuiScreenAccessor) screen).getButtonList();
+        buttonList.clear();
 
         buttonList.add(new FixedGuiButton(1,
                 buttonStartX,

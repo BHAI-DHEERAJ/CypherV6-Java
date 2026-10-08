@@ -23,7 +23,7 @@ public class NoSlow extends Module {
     public static final ButtonSetting rest = new ButtonSetting("Rest", true, nonCustomMode);
 
     public NoSlow() {
-        super("NoSlow", category.movement);
+        super("NoSlow", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new VanillaNoSlow("Vanilla", this))
                 .add(new HypixelNoSlow("Hypixel", this))

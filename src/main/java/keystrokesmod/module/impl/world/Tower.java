@@ -22,7 +22,7 @@ public class Tower extends Module {
     private boolean lastTowering = false;
 
     public Tower() {
-        super("Tower", category.world);
+        super("Tower", category.trash);
         this.registerSetting(new DescriptionSetting("Works with SafeWalk & Scaffold"));
         final ModeValue mode;
         this.registerSetting(mode = new ModeValue("Mode", this)

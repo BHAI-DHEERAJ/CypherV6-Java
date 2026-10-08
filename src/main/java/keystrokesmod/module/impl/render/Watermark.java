@@ -56,7 +56,7 @@ public class Watermark extends Module implements Moveable {
     private final ButtonSetting shadow;
 
     public Watermark() {
-        super("Watermark", category.render);
+        super("Watermark", category.trash);
         this.registerSetting(mode = new ModeSetting("Mode", new String[]{"Text", "Photo"}, 0));
         final ModeOnly textMode = new ModeOnly(mode, 0);
         final ModeOnly photoMode = new ModeOnly(mode, 1);

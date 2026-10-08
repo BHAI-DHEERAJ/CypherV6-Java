@@ -52,7 +52,7 @@ public class MurderMysteryV2 extends Module {
     private long pendingCps;
 
     public MurderMysteryV2() {
-        super("MurderMysteryV2", category.legit,
+        super("MurderMysteryV2", category.combat,
                 "Crosshair attacks a player, pressing 2 before the hit and 9 after it.");
 
         this.registerSetting(minCps = new SliderSetting("Min CPS", 8, 1, 20, 1));

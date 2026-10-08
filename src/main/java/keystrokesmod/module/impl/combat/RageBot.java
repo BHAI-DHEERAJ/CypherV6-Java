@@ -72,7 +72,7 @@ public class RageBot extends IAutoClicker {
     private long lastSwitched = -1;
 
     public RageBot() {
-        super("RageBot", category.combat, "Auto-aim and fire like CS2 cheats");
+        super("RageBot", category.trash, "Auto-aim and fire like CS2 cheats");
         this.registerSetting(clickMode = new ModeValue("Click mode", this)
                 .add(new LowCPSAutoClicker("Normal", this, false, true))
                 .add(new NormalAutoClicker("NormalFast", this, false, true))

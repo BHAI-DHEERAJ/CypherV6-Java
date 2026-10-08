@@ -73,12 +73,17 @@ public class ClickGui extends GuiScreen {
     }
 
     public ClickGui() {
-        categories = new HashMap<>(1);
-        clickHistory = new ArrayList<>(1);
-        CategoryComponent f = new CategoryComponent(Module.category.legit);
-        f.y(5);
-        categories.put(Module.category.legit, f);
-        clickHistory.add(Module.category.legit);
+        categories = new HashMap<>(Module.category.values().length);
+        clickHistory = new ArrayList<>(Module.category.values().length);
+        for (Module.category category : Module.category.values()) {
+            if (category != Module.category.profiles && category != Module.category.scripts
+                    && Client.getModuleManager().inCategory(category).isEmpty()) {
+                continue;
+            }
+            categories.put(category, new CategoryComponent(category));
+            clickHistory.add(category);
+        }
+        resetPosition();
     }
 
     // Add method to update search results
@@ -472,14 +477,18 @@ public class ClickGui extends GuiScreen {
         int y = startY;
         int rowBottom = 0;
         int maxX = new ScaledResolution(Minecraft.getMinecraft()).getScaledWidth() - 10;
-        for (CategoryComponent category : categories.values()) {
-            int panelHeight = category.totalHeight();
+        for (Module.category category : Module.category.values()) {
+            CategoryComponent categoryComponent = categories.get(category);
+            if (categoryComponent == null) {
+                continue;
+            }
+            int panelHeight = categoryComponent.totalHeight();
             if (x + panelWidth > maxX) {
                 x = startX;
                 y = rowBottom + gap;
             }
-            category.x(x);
-            category.y(y);
+            categoryComponent.x(x);
+            categoryComponent.y(y);
             x += panelWidth;
             rowBottom = Math.max(rowBottom, y + panelHeight);
         }
@@ -488,16 +497,19 @@ public class ClickGui extends GuiScreen {
     public static void resetPosition() {
         int xOffSet = 5;
         int yOffSet = 5;
-        for(CategoryComponent category : categories.values()) {
-            category.fv(false);
-            category.x(xOffSet);
-            category.y(yOffSet);
+        for (Module.category category : Module.category.values()) {
+            CategoryComponent categoryComponent = categories.get(category);
+            if (categoryComponent == null) {
+                continue;
+            }
+            categoryComponent.fv(false);
+            categoryComponent.x(xOffSet);
+            categoryComponent.y(yOffSet);
             xOffSet = xOffSet + 100;
             if (xOffSet > 400) {
                 xOffSet = 5;
                 yOffSet += 120;
             }
         }
-
     }
 }

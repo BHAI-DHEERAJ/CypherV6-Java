@@ -60,7 +60,7 @@ public class Freelook extends Module {
     private final ButtonSetting lockPitch;
 
     public Freelook() {
-        super("Freelook", category.legit,
+        super("Freelook", category.render,
                 "Freely look around without moving your head, ported from cxntered/Freelook.");
 
         this.registerSetting(onlyIfPressed = new ButtonSetting("Only if pressed", true));

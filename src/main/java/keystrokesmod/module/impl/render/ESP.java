@@ -39,7 +39,7 @@ public class ESP extends Module {
     private final ButtonSetting ignoreBots;
 
     public ESP() {
-        super("ESP", category.render, "See entities through walls: box, 2D, legacy 2D or glow.");
+        super("ESP", category.trash, "See entities through walls: box, 2D, legacy 2D or glow.");
 
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new EspBoxMode(this))

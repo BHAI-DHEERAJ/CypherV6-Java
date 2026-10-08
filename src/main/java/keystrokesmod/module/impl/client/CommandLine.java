@@ -12,7 +12,7 @@ public class CommandLine extends Module {
     public static ButtonSetting animate;
 
     public CommandLine() {
-        super("Command line", Module.category.client, 0);
+        super("Command line", Module.category.trash, 0);
         this.registerSetting(animate = new ButtonSetting("Animate", true));
     }
 

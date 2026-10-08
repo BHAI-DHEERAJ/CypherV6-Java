@@ -80,7 +80,7 @@ public class BedAura extends Module {
     private BlockPos nearestBlock;
 
     public BedAura() {
-        super("BedAura", category.world, 0);
+        super("BedAura", category.trash, 0);
         this.registerSetting(mode = new ModeSetting("Break mode", modes, 0));
         this.registerSetting(breakSpeed = new SliderSetting("Break speed", 1, 0.8, 2, 0.01, "x"));
         this.registerSetting(fov = new SliderSetting("FOV", 360.0, 30.0, 360.0, 4.0));

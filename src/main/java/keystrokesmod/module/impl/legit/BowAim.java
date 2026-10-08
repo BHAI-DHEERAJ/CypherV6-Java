@@ -120,7 +120,7 @@ public class BowAim extends Module {
     }
 
     public BowAim() {
-        super("BowAim", category.legit,
+        super("BowAim", category.combat,
                 "Solves the bow arc, draws further for longer shots, and lets go at the target.");
 
         this.registerSetting(mode = new ModeSetting("Mode", new String[]{"Normal", "Murderer hit"}, MODE_NORMAL));

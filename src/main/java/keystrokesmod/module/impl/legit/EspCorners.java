@@ -41,7 +41,7 @@ public class EspCorners extends Module {
     private int rgb = Color.RED.getRGB();
 
     public EspCorners() {
-        super("EspCorners", category.legit, "Corner-only player ESP drawn in world space, visible through walls.");
+        super("EspCorners", category.render, "Corner-only player ESP drawn in world space, visible through walls.");
 
         this.registerSetting(maxDistance = new SliderSetting("Max distance", 128.0, 1.0, 256.0, 1.0));
         this.registerSetting(showInvis = new ButtonSetting("Show invis", true));

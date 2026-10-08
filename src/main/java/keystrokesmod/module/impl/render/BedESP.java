@@ -35,7 +35,7 @@ public class BedESP extends Module {
     private long lastCheck = 0;
 
     public BedESP() {
-        super("BedESP", category.render);
+        super("BedESP", category.trash);
         this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0));
         this.registerSetting(range = new SliderSetting("Range", 10.0, 2.0, 30.0, 1.0));
         this.registerSetting(rate = new SliderSetting("Rate", 0.4, 0.1, 3.0, 0.1, " second"));

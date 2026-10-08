@@ -30,7 +30,7 @@ public class AutoClicker extends IAutoClicker {
     private boolean inventoryClick = false;
 
     public AutoClicker() {
-        super("AutoClicker", category.combat);
+        super("AutoClicker", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new NormalAutoClicker("Normal", this, true, false))
                 .add(new DragClickAutoClicker("Drag Click", this, true, false))

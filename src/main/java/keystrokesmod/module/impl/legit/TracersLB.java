@@ -24,7 +24,7 @@ public class TracersLB extends Module {
     private int rgb_c = 0;
 
     public TracersLB() {
-        super("TracersLB", Module.category.legit, "Draws a line to every player, through walls.");
+        super("TracersLB", Module.category.render, "Draws a line to every player, through walls.");
         this.registerSetting(showInvis = new ButtonSetting("Show invis", true));
         this.registerSetting(lineWidth = new SliderSetting("Line Width", 1.0D, 1.0D, 5.0D, 1.0D));
         this.registerSetting(red = new SliderSetting("Red", 0.0D, 0.0D, 255.0D, 1.0D));

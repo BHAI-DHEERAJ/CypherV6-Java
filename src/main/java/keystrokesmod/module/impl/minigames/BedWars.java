@@ -50,7 +50,7 @@ public class BedWars extends Module {
     private boolean check;
 
     public BedWars() {
-        super("Bed Wars", category.minigames);
+        super("Bed Wars", category.trash);
         this.registerSetting(serverMode = new ModeSetting("Server", SERVERS, 0));
         this.registerSetting(whitelistOwnBed = new ButtonSetting("Whitelist own bed", true));
         this.registerSetting(diamondArmor = new ButtonSetting("Diamond armor", true));

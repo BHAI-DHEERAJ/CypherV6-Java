@@ -42,6 +42,7 @@ public class HUD extends Module implements Moveable {
     private static final ButtonSetting scripts = new ButtonSetting("Scripts", true);
     private static final ButtonSetting exploit = new ButtonSetting("Exploit", true);
     private static final ButtonSetting experimental = new ButtonSetting("Experimental", true);
+    private static final ButtonSetting trash = new ButtonSetting("Trash", true);
     public static ModeSetting theme;
     private final ModeSetting font;
     private final ButtonSetting dropShadow;
@@ -65,7 +66,7 @@ public class HUD extends Module implements Moveable {
     public int maxY;
 
     public HUD() {
-        super("HUD", Module.category.render);
+        super("HUD", Module.category.trash);
         this.registerSetting(new DescriptionSetting("Right click bind to hide modules."));
         this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0));
         this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Product Sans", "Regular", "Tenacity"}, 0));
@@ -83,7 +84,7 @@ public class HUD extends Module implements Moveable {
         this.registerSetting(showInfo = new ButtonSetting("Show info", true));
 
         this.registerSetting(new DescriptionSetting("Categories"));
-        this.registerSetting(combat, legit, movement, player, world, render, minigames, fun, other, client, scripts, exploit, experimental);
+        this.registerSetting(combat, legit, movement, player, world, render, minigames, fun, other, client, scripts, exploit, experimental, trash);
     }
 
     private IFont getFont() {
@@ -270,6 +271,7 @@ public class HUD extends Module implements Moveable {
             if (module.moduleCategory() == category.scripts && !scripts.isToggled()) return true;
             if (module.moduleCategory() == category.exploit && !exploit.isToggled()) return true;
             if (module.moduleCategory() == category.experimental && !experimental.isToggled()) return true;
+            if (module.moduleCategory() == category.trash && !trash.isToggled()) return true;
 
             if (module.isHidden()) {
                 return true;

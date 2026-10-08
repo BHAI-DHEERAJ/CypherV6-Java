@@ -80,6 +80,7 @@ public class ModuleManager {
     public static BedWars bedwars;
     public static BedESP bedESP;
     public static ItemPhysics itemPhysics;
+    public static AutoParkour autoParkour;
 
     static List<Module> modules = new ArrayList<>();
 
@@ -110,6 +111,7 @@ public class ModuleManager {
         this.addModule(new DuelsStats());
 
         // movement
+        this.addModule(autoParkour = new AutoParkour());
         this.addModule(invMove = new InvMove());
         this.addModule(fly = new Fly());
         this.addModule(keepSprint = new KeepSprint());

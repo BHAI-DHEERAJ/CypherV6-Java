@@ -22,7 +22,7 @@ public class HitSelect extends Module {
     private final SliderSetting chance;
 
     public HitSelect() {
-        super("HitSelect", category.combat, "Chooses the best time to hit.");
+        super("HitSelect", category.trash, "Chooses the best time to hit.");
         this.registerSetting(mode = new ModeSetting("Mode", MODES, 0,
                 "Pause: Legitimate pause clicking\n" +
                         "Active: Cancel attack but allow click"));

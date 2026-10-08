@@ -58,7 +58,7 @@ public class BlockPvP extends Module {
     private long nextAttemptAt;
 
     public BlockPvP() {
-        super("BlockPvP", category.legit,
+        super("BlockPvP", category.combat,
                 "Sometimes places one block toward an attacked player, then returns to your sword.");
 
         this.registerSetting(swordSlot = new SliderSetting("Sword slot", 1, 1, 9, 1,

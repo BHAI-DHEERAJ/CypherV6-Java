@@ -26,7 +26,7 @@ public class HitLog extends Module {
     private static long lastAttack = 0;
 
     public HitLog() {
-        super("HitLog", category.fun);
+        super("HitLog", category.trash);
         this.registerSetting(language, coolDown);
     }
 

@@ -30,7 +30,7 @@ public class TargetHUD extends Module implements Moveable {
     private long lastTargetTime = -1;
 
     public TargetHUD() {
-        super("TargetHUD", category.render);
+        super("TargetHUD", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new CypherTargetHUD("Cypher", this))
                 .add(new ExhibitionTargetHUD("Exhibition", this))

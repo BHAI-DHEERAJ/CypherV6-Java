@@ -46,7 +46,7 @@ public class AntiBot extends Module {
     private final Map<String, EntityPlayer> lastPlayers = new Object2ObjectOpenHashMap<>();
 
     public AntiBot() {
-        super("AntiBot", Module.category.world, 0);
+        super("AntiBot", Module.category.trash, 0);
         this.registerSetting(entitySpawnDelay = new ButtonSetting("Entity spawn delay", false));
         this.registerSetting(delay = new SliderSetting("Delay", 7.0, 0.5, 15.0, 0.5, " second", entitySpawnDelay::isToggled));
         this.registerSetting(tablist = new ButtonSetting("Tab list", false));

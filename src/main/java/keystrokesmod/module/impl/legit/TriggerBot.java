@@ -30,7 +30,7 @@ public class TriggerBot extends Module {
     private long keyOnePressAt;
 
     public TriggerBot() {
-        super("TriggerBot", category.legit, "Attacks a target whenever your crosshair is on it.");
+        super("TriggerBot", category.combat, "Attacks a target whenever your crosshair is on it.");
         this.registerSetting(targetPlayers = new ButtonSetting("Target players", true));
         this.registerSetting(targetMobs = new ButtonSetting("Target mobs", true));
         this.registerSetting(targetInvisible = new ButtonSetting("Target invisible", true));

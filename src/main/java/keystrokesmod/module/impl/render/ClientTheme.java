@@ -28,7 +28,7 @@ public class ClientTheme extends Module {
     public final SliderSetting blue3;
 
     public ClientTheme() {
-        super("ClientTheme", category.render);
+        super("ClientTheme", category.trash);
         this.registerSetting(new DescriptionSetting("Rendering"));
         this.registerSetting(buttonBlur = new ButtonSetting("Button blur", false));
         this.registerSetting(buttonLowerCase = new ButtonSetting("Button lower case", false));

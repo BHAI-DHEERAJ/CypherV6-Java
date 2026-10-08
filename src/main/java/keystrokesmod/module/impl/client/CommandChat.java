@@ -14,7 +14,7 @@ public class CommandChat extends Module {
     private static final ModeSetting identifier = new ModeSetting("Identifier", IDENTIFIERS, 0);
 
     public CommandChat() {
-        super("Command chat", category.client);
+        super("Command chat", category.trash);
         this.registerSetting(identifier);
         this.canBeEnabled = false;
         Client.EVENT_BUS.register(this);

@@ -141,7 +141,7 @@ public class Scaffold extends IAutoClicker {
     private final SliderSetting outlineThickness;
 
     public Scaffold() {
-        super("Scaffold", category.world);
+        super("Scaffold", category.trash);
         this.registerSetting(clickMode = new ModeValue("Click mode", this)
                 .add(new LiteralSubMode("Basic", this))
                 .add(new NormalAutoClicker("Normal", this, false, true))

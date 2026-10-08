@@ -71,7 +71,7 @@ public class BedDefenderLB extends Module {
     private List<Triple<BlockPos, EnumFacing, Vec3>> lastDefendList = new ArrayList<>();
 
     public BedDefenderLB() {
-        super("BedDefenderLB", category.legit,
+        super("BedDefenderLB", category.world,
                 "Enhanced bed defense: walls, roof, floor, pillars, TNT counter");
         this.registerSetting(pattern = new ModeSetting("Pattern",
                 new String[]{"Basic", "Butterfly", "Diagonal", "Box", "Fortress", "Bunker", "Igloo", "Citadel"}, 1));

@@ -25,7 +25,7 @@ public class Speed extends Module {
     private int disableTicks = 0;
 
     public Speed() {
-        super("Speed", Module.category.movement);
+        super("Speed", Module.category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new LegitSpeed("Legit", this))
                 .add(new HypixelSpeed("Hypixel", this))

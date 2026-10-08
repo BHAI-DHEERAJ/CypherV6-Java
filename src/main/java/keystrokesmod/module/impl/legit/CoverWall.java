@@ -42,7 +42,7 @@ public class CoverWall extends Module {
     private Vec3 pendingVec;
 
     public CoverWall() {
-        super("CoverWall", category.legit,
+        super("CoverWall", category.world,
                 "Builds a wall of blocks in front of you and aims at each placement");
 
         this.registerSetting(rotate = new ButtonSetting("Rotate", true,

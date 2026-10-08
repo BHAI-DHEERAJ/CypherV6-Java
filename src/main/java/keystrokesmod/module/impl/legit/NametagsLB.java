@@ -32,7 +32,7 @@ public class NametagsLB extends Module {
     private final ButtonSetting hudDisplay;
 
     public NametagsLB() {
-        super("NametagsLB", category.legit, "Custom nametags colored by your current team.");
+        super("NametagsLB", category.render, "Custom nametags colored by your current team.");
         this.registerSetting(scale = new SliderSetting("Scale", 1.0, 0.5, 5.0, 0.1));
         this.registerSetting(autoScale = new ButtonSetting("Auto-scale", true));
         this.registerSetting(drawBackground = new ButtonSetting("Draw background", true));

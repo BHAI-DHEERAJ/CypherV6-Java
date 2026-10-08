@@ -43,7 +43,7 @@ public class BedBreakerLB extends Module {
     private long lastScan;
 
     public BedBreakerLB() {
-        super("BedBreakerLB", category.legit, "Path mines beds: clears surrounding defense blocks first, then breaks the bed legitimately.");
+        super("BedBreakerLB", category.world, "Path mines beds: clears surrounding defense blocks first, then breaks the bed legitimately.");
         this.registerSetting(range = new SliderSetting("Range", 4.5, 3.0, 6.0, 0.1));
         this.registerSetting(aimSpeed = new SliderSetting("Aim speed", 30, 1, 180, 1, "Head movement speed"));
         this.registerSetting(accuracy = new SliderSetting("Accuracy", 4, 1, 30, 1, "Degrees before breaking"));

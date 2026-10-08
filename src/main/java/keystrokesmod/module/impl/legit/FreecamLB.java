@@ -30,7 +30,7 @@ public class FreecamLB extends Module {
     private final float[] sAng = new float[]{0.0F, 0.0F};
 
     public FreecamLB() {
-        super("FreecamLB", category.legit, "Leave your body and look around. Camera-only, position packets keep flowing.");
+        super("FreecamLB", category.render, "Leave your body and look around. Camera-only, position packets keep flowing.");
         this.registerSetting(speed = new SliderSetting("Speed", 2.5D, 0.5D, 10.0D, 0.5D));
         this.registerSetting(disableOnDamage = new ButtonSetting("Disable on damage", true));
         this.registerSetting(allowDigging = new ButtonSetting("Allow digging", false));

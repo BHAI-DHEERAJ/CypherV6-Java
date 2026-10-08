@@ -32,7 +32,7 @@ public class DuelsStats extends Module {
     private final List<String> q = new ArrayList<>();
 
     public DuelsStats() {
-        super("Duels Stats", Module.category.minigames, 0);
+        super("Duels Stats", Module.category.trash, 0);
         this.registerSetting(mode = new ModeSetting("Mode", thr_lvl, 0));
         this.registerSetting(a = new ButtonSetting("Send ign on join", false));
         this.registerSetting(threatLevel = new ButtonSetting("Threat Level", true));

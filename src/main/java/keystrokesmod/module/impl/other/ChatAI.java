@@ -13,7 +13,7 @@ public class ChatAI extends Module {
     private final ChatGPTChatAI chatGPT;
 
     public ChatAI() {
-        super("ChatAI", category.other);
+        super("ChatAI", category.trash);
         this.registerSetting(new DescriptionSetting("Command: chat"));
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(chatGPT = new ChatGPTChatAI("ChatGPT", this))

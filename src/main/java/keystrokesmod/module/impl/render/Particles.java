@@ -13,7 +13,7 @@ public class Particles extends Module {
     private final ButtonSetting alwaysCriticals;
 
     public Particles() {
-        super("Particles", category.render);
+        super("Particles", category.trash);
         this.registerSetting(new DescriptionSetting("modify the particles on attack."));
         this.registerSetting(multiplier = new SliderSetting("Multiplier", 2, 0, 10, 1));
         this.registerSetting(alwaysSharpness = new ButtonSetting("Always sharpness", false));

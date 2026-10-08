@@ -25,7 +25,7 @@ public class Notifications extends Module {
     public static ButtonSetting moduleToggled;
 
     public Notifications() {
-        super("Notifications", category.client);
+        super("Notifications", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new DefaultNotification("Default", this))
         );

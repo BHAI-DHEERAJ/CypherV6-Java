@@ -29,7 +29,6 @@
     "gui.MixinGuiMainMenu",
     "gui.MixinGuiMultiplayer",
     "gui.MixinGuiScreen",
-    "gui.MixinGuiSlot",
     "network.C02PacketUseEntityAccessor",
     "network.C03PacketPlayerAccessor",
     "network.C07PacketPlayerDiggingAccessor",

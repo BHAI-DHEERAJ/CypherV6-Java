@@ -24,7 +24,7 @@ public class MurderMystery extends Module {
     private final List<EntityPlayer> spotted = new ArrayList<>();
 
     public MurderMystery() {
-        super("Murder Mystery", category.legit, "Detects roles by held item and highlights them. No server checks needed.");
+        super("Murder Mystery", category.minigames, "Detects roles by held item and highlights them. No server checks needed.");
         this.registerSetting(alert = new ButtonSetting("Alert", true));
         this.registerSetting(highlightMurderer = new ButtonSetting("Highlight murderer", true));
         this.registerSetting(highlightBow = new ButtonSetting("Highlight bow", true));

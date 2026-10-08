@@ -10,7 +10,7 @@ public class LongJump extends Module {
     public int offGroundTicks = 0;
 
     public LongJump() {
-        super("LongJump", category.movement);
+        super("LongJump", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new HypixelBowLongJump("HypixelBow", this))
                 .add(new HypixelFireballLongJump("HypixelFireball", this))

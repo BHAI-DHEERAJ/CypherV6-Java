@@ -10,7 +10,7 @@ public class NoBackground extends Module {
     private static ButtonSetting onlyChest = null;
 
     public NoBackground() {
-        super("NoBackground", category.render);
+        super("NoBackground", category.trash);
         this.registerSetting(new DescriptionSetting("Remove default background."));
         this.registerSetting(onlyChest = new ButtonSetting("Only chest", false));
     }

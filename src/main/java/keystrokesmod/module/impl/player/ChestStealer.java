@@ -40,7 +40,7 @@ public class ChestStealer extends Module {
     private long nextCloseTime;
 
     public ChestStealer() {
-        super("ChestStealer", category.player);
+        super("ChestStealer", category.trash);
         this.registerSetting(minStartDelay, maxStartDelay, minStealDelay, maxStealDelay, shuffle,
                 autoClose, autoCloseIfInvFull, minCloseDelay, maxCloseDelay,
                 customChest, ignoreTrash, silent, notMoving, allowMouseControl);

@@ -14,7 +14,7 @@ public class Language extends Module {
     public final ModeValue mode;
 
     public Language() {
-        super("Language", category.client);
+        super("Language", category.trash);
         mode = new ModeValue("Language", this);
 
         String[] languageList = I18nManager.LANGUAGE_LIST;

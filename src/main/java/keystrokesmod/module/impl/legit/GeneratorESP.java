@@ -63,7 +63,7 @@ public class GeneratorESP extends Module {
     private int rgb = Color.RED.getRGB();
 
     public GeneratorESP() {
-        super("GeneratorESP", category.legit, "Boxes generator blocks around you so you do not have to hunt for them.");
+        super("GeneratorESP", category.render, "Boxes generator blocks around you so you do not have to hunt for them.");
 
         this.registerSetting(blocks = new ModeSetting("Blocks", new String[]{"Wool", "Glowstone", "Beacon", "Minerals", "Furnace", "All"}, 0));
         this.registerSetting(radius = new SliderSetting("Radius", 16.0, 2.0, 48.0, 1.0, "blocks"));

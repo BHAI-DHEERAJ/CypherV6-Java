@@ -7,7 +7,7 @@ client attaches through Forge's mixin system — no launcher patching, no separa
 
 - **Target**: Minecraft 1.8.9 / Forge `11.15.1.2318-1.8.9`
 - **Language**: Java 8 (see [JDK 8 is mandatory](#jdk-8-is-mandatory))
-- **Modules**: 86 registered across 11 categories
+- **Modules**: 87 registered across 7 categories (combat, render, movement, player, world, minigames, trash)
 - **Arch**: mixin-injected event bus + reflective utility layer + runtime script engine
 
 ---
@@ -693,8 +693,8 @@ whether `Client.init()` runs before your module is constructed — it does not.
 
 ## Adding a mixin
 
-57 mixin classes live under `mixins/impl/`, grouped as: `client` 10, `network` 13, `gui` 11,
-`entity` 8, `render` 8, `world` 6, `event` 1.
+57 mixin classes live under `mixins/impl/`, grouped as: `client` 10, `network` 13, `gui` 10,
+`entity` 8, `render` 9, `world` 6, `event` 1.
 
 The manifest (`src/main/resources/mixins.cypher.json`) currently lists **50 client mixins** and
 declares:
@@ -782,8 +782,10 @@ skipped during re-layout but still occupy a slot if visibility changes at draw t
 | `ESC` | Close |
 
 `ClickGui` maintains `clickHistory`; the category you last touched is moved to the end of the list
-so it draws on top. Categories are created lazily — only `category.legit` is constructed up front,
-because `ClickGui`'s constructor runs before the others can query `ModuleManager.inCategory(...)`.
+so it draws on top. Every category that has at least one module gets a panel in the constructor
+(`profiles` and `scripts` are created empty and populated later by `ProfileManager`/`ScriptManager`).
+Panels start at `resetPosition()` positions and are re-arranged by `autoArrange()` on open when the
+Gui setting is enabled.
 
 > `ClickGui.onGuiClosed()` is declared but never invoked. Do not rely on it as a lifecycle hook;
 > `ModuleComponent.onGuiClosed()` is the one that actually fires.
@@ -903,40 +905,38 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 ## Module list
 
-**86 modules across 11 categories.** Four are enabled on startup: `AntiBot`, `Command chat`,
-`ClientTheme`, `Optimize`.
+**87 modules across 7 categories.** The old `legit` bucket (27 modules) was sorted into the real
+categories below; every other pre-existing module now sits in `trash`. Nothing was deleted — the
+search box in the click GUI still finds everything. Four modules are enabled on startup:
+`AntiBot`, `Command chat`, `ClientTheme`, `Optimize` (all in `trash`).
+
+**combat (9)** — AuraLB, BlockPvP, BowAim, MurderMysteryV2, RightSpamLB, TriggerBot, VelocityLB,
+VelocityNew, WTap
+
+**render (10)** — EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, ItemESP, ItemPhysics,
+ModuleNotification, NametagsLB, TracersLB
+
+**movement (2)** — SafewalkLB, ToggleSprint
+
+**player (1)** — AutoMine
+
+**world (4)** — BedBreakerLB, BedDefenderLB, CoverWall, GigaLB
+
+**minigames (1)** — Murder Mystery
+
+**trash (60)** — every module that was not part of the curated `legit` set, kept as-is:
+AutoClicker, KillAura, LBAura, RageBot, Reach, HitBox, HitSelect, Fly, Speed, Sprint, InvMove,
+KeepSprint, LongJump, NoSlow, TargetStrafe, Scaffold, Tower, SafeWalk, BedAura, AntiBot, ESP,
+Freecam, FreeLook, HUD, BedESP, ClientTheme, CustomCape, CustomFOV, CustomName, NoBackground,
+NoCameraClip, NoHurtCam, Particles, PlayerESP, Potions, TargetHUD, Watermark, Gui, Settings,
+Language, Notifications, Command chat, Command line, Optimize, Disabler, ClientSpoofer, ModSpoofer,
+ExploitFixer, ViaVersionFix, ChatAI, KillMessage, RecordClick, RotationHandler, SlotHandler, Blink,
+ChestStealer, Bed Wars, Duels Stats, HitLog, and the new `AutoParkour` (it ships in `trash` by the
+same rule — flip its `super(...)` line to `category.movement` to surface it there).
 
 > Category placement comes from each module's own `super(...)` call, not from the `//` comment
-> above it in `ModuleManager.register()` — several comments are misleading. In particular
-> `HitLog` sits under the `// combat` comment but is `category.fun`, `KillMessage` is under
-> `// render` but is `category.other`, `Freecam` is under `// player` but is `category.render`,
-> and `Freelook` is registered in the render block but is `category.legit`.
-
-**client (7)** — Gui, Settings, Language, Notifications, Command chat, Command line, Optimize
-
-**combat (7)** — KillAura, LBAura, RageBot, Reach, AutoClicker, HitBox, HitSelect
-
-**legit (26)** — AuraLB, AutoMine, BedBreakerLB, BedDefenderLB, BlockPvP, BowAim, CoverWall,
-EntityESP, EspCorners, Freelook, FreecamLB, GeneratorESP, GigaLB, ItemESP, ModuleNotification,
-Murder Mystery, MurderMysteryV2, NametagsLB, RightSpamLB, SafewalkLB, ToggleSprint, TracersLB,
-TriggerBot, VelocityLB, VelocityNew, WTap
-
-**movement (8)** — Fly, InvMove, KeepSprint, LongJump, NoSlow, Speed, Sprint, TargetStrafe
-
-**render (17)** — ESP, BedESP, ClientTheme, CustomCape, CustomFOV, CustomName, FreeLook, Freecam,
-HUD, NoBackground, NoCameraClip, NoHurtCam, Particles, PlayerESP, Potions, TargetHUD, Watermark
-
-**world (5)** — AntiBot, BedAura, SafeWalk, Scaffold, Tower
-
-**exploit (5)** — ClientSpoofer, Disabler, ExploitFixer, ModSpoofer, ViaVersionFix
-
-**other (6)** — ChatAI, IPTest, KillMessage, RecordClick, RotationHandler, SlotHandler
-
-**player (2)** — Blink, ChestStealer
-
-**minigames (2)** — Bed Wars, Duels Stats
-
-**fun (1)** — HitLog
+> above it in `ModuleManager.register()` — several comments are misleading. The `trash` panel is
+> where the search box ends up finding anything you cannot see in the main categories.
 
 ### Written but not registered
 
@@ -988,8 +988,8 @@ clicks cannot cancel a charge.
 
 ### `AuraLB`
 
-`AuraLB` is a visible-rotation, auto-attacking Killaura in the legit category, distinct from the
-combat-category `LBAura`. It selects players (or optionally mobs) by configurable FOV and a target
+`AuraLB` is a visible-rotation, auto-attacking Killaura, distinct from the archived `LBAura`. It
+selects players (or optionally mobs) by configurable FOV and a target
 range capped at the normal 3-block survival reach, and supports friend, teammate, bot, invisibility,
 and wall filters. The default aim point is upper chest, with neck and torso-center alternatives.
 Rotation steps are sensitivity-quantised and applied to the player's visible view. Attacks use
@@ -1080,7 +1080,7 @@ hits.
 
 Two distinct classes in two packages, and the split is forced by Windows: the filesystem is
 case-insensitive, so `FreeLook.java` and `Freelook.java` could not coexist in one directory.
-`Freelook` (legit) shares the existing `orientCamera` injection with `FreeLook` (render) rather
+`Freelook` (render) shares the existing `orientCamera` injection with `FreeLook` (trash) rather
 than adding a second hook, so only one drives the camera at a time. `Snaplook` is the part that
 matters on strict servers — it pushes the camera angles onto the body so the server-tracked head
 matches what is rendered.
@@ -1120,8 +1120,9 @@ inverted and it is the cause of several modules silently doing nothing.
 
 **`ModeSetting.getInput()` returns a `double`.** Always `(int)` cast before indexing.
 
-**Category comes from `super(...)`, not the comment.** See the module list above for the four
-mismatched comments.
+**Category comes from `super(...)`, not the comment.** The `//` block comments in
+`ModuleManager.register()` are decoration only. The 2026 reorg sorted the old `legit` bucket into
+real categories and moved everything else to `trash` — the search box still finds all of it.
 
 **`ClickGui.onGuiClosed()` never fires.** Only `ModuleComponent.onGuiClosed()` does.
 

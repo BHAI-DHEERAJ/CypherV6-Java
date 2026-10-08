@@ -37,7 +37,7 @@ public class ModuleNotification extends Module {
     private boolean initialized;
 
     public ModuleNotification() {
-        super("ModuleNotification", category.legit, "Animated notifications for module state changes.");
+        super("ModuleNotification", category.render, "Animated notifications for module state changes.");
         this.registerSetting(duration = new SliderSetting("Duration", 2.5, 1.0, 6.0, 0.1, "Notification duration in seconds"));
         this.registerSetting(showEnabled = new ButtonSetting("Show enabled", true));
         this.registerSetting(showDisabled = new ButtonSetting("Show disabled", true));

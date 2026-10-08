@@ -31,7 +31,7 @@ public final class CustomCape extends Module {
     private static File directory;
 
     public CustomCape() {
-        super("CustomCape", category.render);
+        super("CustomCape", category.trash);
         this.registerSetting(new ButtonSetting("Load capes", CustomCape::loadCapes));
         this.registerSetting(cape);
 

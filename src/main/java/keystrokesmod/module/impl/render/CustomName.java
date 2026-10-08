@@ -9,7 +9,7 @@ public class CustomName extends Module {
     public final ButtonSetting info;
 
     public CustomName() {
-        super("CustomName", category.render, "allow you change module's name.");
+        super("CustomName", category.trash, "allow you change module's name.");
         this.registerSetting(info = new ButtonSetting("Info", false));
         this.registerSetting(new DescriptionSetting("Command: rename [module] [name] <info>"));
     }

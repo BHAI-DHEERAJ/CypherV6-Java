@@ -22,7 +22,7 @@ public class Settings extends Module {
     public static ButtonSetting sendMessage;
 
     public Settings() {
-        super("Settings", category.client, 0);
+        super("Settings", category.trash, 0);
         this.registerSetting(new DescriptionSetting("General"));
         this.registerSetting(weaponSword = new ButtonSetting("Set sword as weapon", true));
         this.registerSetting(weaponAxe = new ButtonSetting("Set axe as weapon", false));

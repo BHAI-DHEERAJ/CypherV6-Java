@@ -18,7 +18,7 @@ public class CustomFOV extends Module {
     public final ButtonSetting forceStaticFOV = new ButtonSetting("Static", false);
 
     public CustomFOV() {
-        super("CustomFOV", category.render);
+        super("CustomFOV", category.trash);
         //this.registerSetting(new DescriptionSetting("Currently very broken"));
         this.registerSetting(setFOV);
         this.registerSetting(forceStaticFOV);

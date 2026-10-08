@@ -39,7 +39,7 @@ public class InvMove extends Module {
     private boolean clicked = false;
 
     public InvMove() {
-        super("InvMove", category.movement);
+        super("InvMove", category.trash);
         this.registerSetting(new DescriptionSetting("Allow you move in inventory."));
         this.registerSetting(mode = new ModeSetting("Mode", MODES, 0));
         this.registerSetting(container = new ButtonSetting("Container", true));

@@ -28,7 +28,7 @@ public final class RecordClick extends Module {
     private int lastPattern = 0;
 
     public RecordClick() {
-        super("RecordClick", category.other);
+        super("RecordClick", category.trash);
         this.registerSetting(new DescriptionSetting("Manage click patterns."));
         this.registerSetting(new ButtonSetting("Load patterns", RecordClick::loadPatterns));
         this.registerSetting(currentPattern = new ModeSetting("Pattern", LOADED_PATTERNS_NAMES, 0));

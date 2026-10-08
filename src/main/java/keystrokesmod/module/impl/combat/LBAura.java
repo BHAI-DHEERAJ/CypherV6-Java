@@ -76,7 +76,7 @@ public class LBAura extends Module {
     private long lastSwitch;
 
     public LBAura() {
-        super("LBAura", category.combat, "LiquidBounce-style aura: offset aim point, GCD-corrected rotation, separate from KillAura.");
+        super("LBAura", category.trash, "LiquidBounce-style aura: offset aim point, GCD-corrected rotation, separate from KillAura.");
 
         this.registerSetting(rotationMode = new ModeSetting("Rotation", new String[]{"Silent", "Lock view"}, 0));
         this.registerSetting(targetMode = new ModeSetting("Target", new String[]{"Nearest", "Lowest health", "Hurt time", "Yaw"}, 0));

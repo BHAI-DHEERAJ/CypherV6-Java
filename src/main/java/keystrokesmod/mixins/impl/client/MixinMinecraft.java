@@ -65,7 +65,7 @@ public abstract class MixinMinecraft {
      * which keeps attacking and block interaction working.
      */
     @Inject(method = "runTick", at = @At(value = "INVOKE",
-            target = "Lorg/lwjgl/input/Mouse;next()Z", shift = At.Shift.BEFORE))
+            target = "Lorg/lwjgl/input/Mouse;next()Z", shift = At.Shift.BEFORE), remap = false)
     private void onMouseEvent(CallbackInfo ci) {
         if (Mouse.getEventButton() >= 0) {
             return;

@@ -29,7 +29,7 @@ public class FreeLook extends Module {
     private final ButtonSetting onlyIfPressed = new ButtonSetting("Only if pressed", true);
 
     public FreeLook() {
-        super("FreeLook", category.render,
+        super("FreeLook", category.trash,
             "Look around without turning your body. Clicks and packets keep the real body rotation.");
 
         this.registerSetting(onlyIfPressed);

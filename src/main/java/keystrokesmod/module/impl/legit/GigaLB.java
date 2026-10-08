@@ -54,7 +54,7 @@ public class GigaLB extends Module {
     private long lastPlace = -1;
 
     public GigaLB() {
-        super("GigaLB", category.legit,
+        super("GigaLB", category.world,
                 "Block-only clutching while falling or just before stepping off an unsupported edge.");
         this.registerSetting(mode, aimSpeed, lookView, placeDelay, placeRange, searchRadius, overVoid,
                 beforeFall, edgeLookahead, fallDistance, minFallDistance, autoSwitch, silentSwing);

@@ -28,7 +28,7 @@ public class ItemPhysics extends Module {
     public final SliderSetting axisZ;
 
     public ItemPhysics() {
-        super("ItemPhysics", category.legit,
+        super("ItemPhysics", category.render,
                 "Gives dropped items physics: they rest on the ground, lay flat and tumble while falling.");
 
         this.registerSetting(noHover = new ButtonSetting("No hover", true,

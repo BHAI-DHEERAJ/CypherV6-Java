@@ -11,7 +11,7 @@ public class Optimize extends Module {
     private final ButtonSetting multiThread;
 
     public Optimize() {
-        super("Optimize", category.client);
+        super("Optimize", category.trash);
         this.registerSetting(new DescriptionSetting("Light update"));
         this.registerSetting(fastLight = new ButtonSetting("Fast light", true));
         this.registerSetting(deSync = new ButtonSetting("DeSync", true, fastLight::isToggled));

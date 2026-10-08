@@ -146,7 +146,7 @@ public class KillAura extends IAutoClicker {
     private boolean switchState;
 
     public KillAura() {
-        super("KillAura", category.combat);
+        super("KillAura", category.trash);
         this.registerSetting(clickMode = new ModeValue("Click mode", this)
                 .add(new NormalAutoClicker("Normal", this, true, true))
                 .add(new DragClickAutoClicker("Drag Click", this, true, true))

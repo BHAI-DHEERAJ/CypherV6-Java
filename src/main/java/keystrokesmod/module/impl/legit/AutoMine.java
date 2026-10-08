@@ -21,7 +21,7 @@ public class AutoMine extends Module {
     private boolean holding;
 
     public AutoMine() {
-        super("AutoMine", category.legit,
+        super("AutoMine", category.player,
                 "Keeps mining the block you are looking at.");
 
         this.registerSetting(maxReach = new SliderSetting("Max reach", 4.5, 1.0, 6.0, 0.1));

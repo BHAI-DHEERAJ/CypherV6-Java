@@ -31,7 +31,7 @@ public class TargetStrafe extends Module {
     private boolean left, colliding;
 
     public TargetStrafe() {
-        super("TargetStrafe", category.movement);
+        super("TargetStrafe", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new LiteralSubMode("Everytime", this))
                 .add(new LiteralSubMode("While speed", this))

@@ -55,7 +55,7 @@ public class KillMessage extends Module {
     private long lastAttackTime = -1;
 
     public KillMessage() {
-        super("KillMessage", category.other);
+        super("KillMessage", category.trash);
         this.registerSetting(mode = new ModeSetting("Mode", new String[]{"yby02", "Custom", "Heist"}, 0));
     }
 

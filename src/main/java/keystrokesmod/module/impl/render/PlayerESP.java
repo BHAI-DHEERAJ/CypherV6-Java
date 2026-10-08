@@ -39,7 +39,7 @@ public class PlayerESP extends Module {
     private int rgb = 0;
 
     public PlayerESP() {
-        super("PlayerESP", category.render, 0);
+        super("PlayerESP", category.trash, 0);
         this.registerSetting(red = new SliderSetting("Red", 0.0D, 0.0D, 255.0D, 1.0D));
         this.registerSetting(green = new SliderSetting("Green", 255.0D, 0.0D, 255.0D, 1.0D));
         this.registerSetting(blue = new SliderSetting("Blue", 0.0D, 0.0D, 255.0D, 1.0D));

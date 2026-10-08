@@ -19,7 +19,7 @@ public class Blink extends Module {
     private final ModeValue mode;
 
     public Blink() {
-        super("Blink", category.player);
+        super("Blink", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new NormalBlink("Normal", this))
                 .add(new FakeLagBlink("FakeLag", this))

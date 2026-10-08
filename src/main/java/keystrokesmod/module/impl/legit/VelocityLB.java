@@ -52,7 +52,7 @@ public class VelocityLB extends Module {
     private long lastReactionNanos;
 
     public VelocityLB() {
-        super("VelocityLB", category.legit,
+        super("VelocityLB", category.combat,
                 "Jump reset from normal key input after a confirmed hit; no velocity packet edits.");
 
         this.registerSetting(action = new ModeSetting("Action",

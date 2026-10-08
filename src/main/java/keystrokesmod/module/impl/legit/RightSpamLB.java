@@ -13,7 +13,7 @@ public class RightSpamLB extends Module {
     private long nextClick;
 
     public RightSpamLB() {
-        super("RightSpamLB", category.legit, "Spam right clicks with humanized timing.");
+        super("RightSpamLB", category.combat, "Spam right clicks with humanized timing.");
         this.registerSetting(minCps = new SliderSetting("Min CPS", 8, 1, 20, 1));
         this.registerSetting(maxCps = new SliderSetting("Max CPS", 11, 1, 20, 1));
     }

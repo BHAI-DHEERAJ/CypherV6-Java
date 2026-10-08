@@ -14,7 +14,7 @@ public class Fly extends Module {
     private final ButtonSetting stopAtEnd;
 
     public Fly() {
-        super("Fly", category.movement);
+        super("Fly", category.trash);
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new Vanilla1Fly("Vanilla1", this))
                 .add(new Vanilla2Fly("Vanilla2", this))

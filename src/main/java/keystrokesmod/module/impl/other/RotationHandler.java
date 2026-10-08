@@ -48,7 +48,7 @@ public final class RotationHandler extends Module {
     private static final ButtonSetting hideRotation = new ButtonSetting("Hide rotation", false);
 
     public RotationHandler() {
-        super("RotationHandler", category.other);
+        super("RotationHandler", category.trash);
         this.registerSetting(defaultMoveFix, smoothBack, aimSpeed, hideRotation);
         this.registerSetting(new DescriptionSetting("Classic"));
         this.registerSetting(rotateBody, fullBody, randomYawFactor);

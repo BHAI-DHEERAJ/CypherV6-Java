@@ -253,18 +253,19 @@ public class Module {
 
     public enum category {
         combat,
-        legit,
+        render,
         movement,
         player,
         world,
-        render,
         minigames,
         fun,
         other,
         client,
+        exploit,
+        trash,
         profiles,
         scripts,
-        exploit,
+        legit,
         experimental
     }
 }

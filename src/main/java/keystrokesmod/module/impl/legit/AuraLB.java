@@ -2,15 +2,20 @@ package keystrokesmod.module.impl.legit;
 
 import keystrokesmod.event.player.PrePlayerInputEvent;
 import keystrokesmod.event.player.PreUpdateEvent;
+import keystrokesmod.event.player.RotationEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
+import keystrokesmod.module.impl.other.RotationHandler;
+import keystrokesmod.module.impl.other.anticheats.utils.phys.Vec2;
 import keystrokesmod.module.impl.other.anticheats.utils.world.PlayerRotation;
 import keystrokesmod.module.impl.world.AntiBot;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
+import keystrokesmod.module.setting.utils.ModeOnly;
 import keystrokesmod.script.classes.Vec3;
+import keystrokesmod.utility.RotationUtils;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.aim.AimSimulator;
 import net.minecraft.client.settings.KeyBinding;
@@ -22,13 +27,15 @@ import net.minecraft.item.ItemBlock;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
+import org.jetbrains.annotations.NotNull;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 /**
  * Auto-attacking Killaura with smooth, visible rotations. Attacks use the game's current crosshair
  * hit and a hard survival-reach cap; this module never extends reach or fabricates an entity hit.
- * Unlike the combat LBAura, rotations are written to the player's view.
+ * Rotation mode picks whose view the angles are written to: View turns your camera, Silent only
+ * tells the server and leaves the mouse alone.
  */
 public class AuraLB extends Module {
     private final SliderSetting minCps;
@@ -37,6 +44,9 @@ public class AuraLB extends Module {
     private final SliderSetting aimRange;
     private final SliderSetting aimFov;
     private final SliderSetting aimSpeed;
+    private final ModeSetting rotationMode;
+    private final ButtonSetting lookView;
+    private final ModeSetting moveFixMode;
     private final SliderSetting accuracy;
     private final SliderSetting switchDelay;
     private final ModeSetting aimPoint;
@@ -56,6 +66,8 @@ public class AuraLB extends Module {
     private final ButtonSetting wallCheck;
 
     private EntityLivingBase target;
+    /** Accumulated facing angle, seeded from the shared rotation pipeline and eased each tick. */
+    private Vec2 rot;
     private long nextAttackAtNanos;
     private long targetLockedUntilMillis;
     private int wTapTicksLeft;
@@ -67,7 +79,7 @@ public class AuraLB extends Module {
     private boolean wasHorizontallyCollided;
 
     public AuraLB() {
-        super("AuraLB", category.legit,
+        super("AuraLB", category.combat,
                 "Smooth visible aim and bounded attacks with FOV, line-of-sight, and target filters.");
         this.registerSetting(minCps = new SliderSetting("Min CPS", 8, 1, 20, 1));
         this.registerSetting(maxCps = new SliderSetting("Max CPS", 11, 1, 20, 1));
@@ -79,6 +91,13 @@ public class AuraLB extends Module {
                 "Full horizontal selection angle."));
         this.registerSetting(aimSpeed = new SliderSetting("Aim speed", 9, 1, 45, 1,
                 "Maximum rotation change per tick, in degrees."));
+        this.registerSetting(rotationMode = new ModeSetting("Rotation mode", new String[]{"View", "Silent"}, 0,
+                "View turns your camera at the target; Silent only tells the server."));
+        this.registerSetting(lookView = new ButtonSetting("Look view", false, new ModeOnly(rotationMode, 1),
+                "Also turn the camera while rotating silently."));
+        this.registerSetting(moveFixMode = new ModeSetting("Move fix", RotationHandler.MoveFix.MODES, 1,
+                new ModeOnly(rotationMode, 1),
+                "Keeps movement relative to the camera while the server rotation points at the target."));
         this.registerSetting(accuracy = new SliderSetting("Accuracy", 2.0, 0.5, 10.0, 0.5,
                 "Maximum angle error before attempting an attack."));
         this.registerSetting(switchDelay = new SliderSetting("Target switch delay", 250, 0, 1000, 25,
@@ -142,6 +161,7 @@ public class AuraLB extends Module {
         if (shouldPause() || !canUseCurrentItem()) {
             target = null;
             targetLockedUntilMillis = 0L;
+            rot = null;
             return;
         }
 
@@ -152,15 +172,44 @@ public class AuraLB extends Module {
             resetStrafeState(now);
         }
         if (target == null) {
+            rot = null;
             return;
         }
 
         float[] wanted = getRotations(target);
-        mc.thePlayer.rotationYaw = stepRotation(mc.thePlayer.rotationYaw, wanted[0], aimSpeed.getInput(), true);
-        mc.thePlayer.rotationPitch = MathHelper.clamp_float(
-                stepRotation(mc.thePlayer.rotationPitch, wanted[1], aimSpeed.getInput(), false), -90.0F, 90.0F);
+        if (rot == null) {
+            rot = new Vec2(RotationHandler.getRotationYaw(), RotationHandler.getRotationPitch());
+        }
+        if (aimSpeed.getInput() == aimSpeed.getMax()) {
+            rot.x = wanted[0];
+            rot.y = wanted[1];
+        } else {
+            rot.x = AimSimulator.rotMove(wanted[0], rot.x, aimSpeed.getInput());
+            rot.y = AimSimulator.rotMove(wanted[1], rot.y, aimSpeed.getInput());
+        }
+
+        if (rotationMode.getInput() == 0 || lookView.isToggled()) {
+            mc.thePlayer.rotationYaw = rot.x;
+            mc.thePlayer.rotationPitch = MathHelper.clamp_float(rot.y, -90.0F, 90.0F);
+        }
 
         attackIfReady(target, wanted);
+    }
+
+    /**
+     * Silent rotations are handed to the shared rotation pipeline here instead of being written to
+     * the player, so the camera keeps whatever the mouse set while the server still sees the aura
+     * angle. Move fix then keeps movement laid out against the camera rather than that angle.
+     */
+    @EventListener(priority = -1)
+    public void onRotation(@NotNull RotationEvent event) {
+        if (rotationMode.getInput() != 1 || target == null || rot == null) {
+            return;
+        }
+
+        event.setYaw(rot.x);
+        event.setPitch(rot.y);
+        event.setMoveFix(RotationHandler.MoveFix.values()[(int) moveFixMode.getInput()]);
     }
 
     @EventListener(priority = 1)
@@ -275,12 +324,13 @@ public class AuraLB extends Module {
             }
 
             float[] rotations = getRotations(candidate);
-            double yawError = Math.abs(MathHelper.wrapAngleTo180_float(rotations[0] - mc.thePlayer.rotationYaw));
+            double yawError = Math.abs(MathHelper.wrapAngleTo180_float(
+                    rotations[0] - RotationHandler.getRotationYaw()));
             if (yawError > aimFov.getInput() * 0.5D) {
                 continue;
             }
 
-            double pitchError = Math.abs(rotations[1] - mc.thePlayer.rotationPitch);
+            double pitchError = Math.abs(rotations[1] - RotationHandler.getRotationPitch());
             double score = yawError + pitchError * 0.35D + distance * 0.25D;
             if (candidate == target) {
                 score -= 1.5D;
@@ -294,7 +344,8 @@ public class AuraLB extends Module {
         if (target != null && mc.theWorld.loadedEntityList.contains(target) && isSelectable(target)
                 && mc.thePlayer.getDistanceToEntity(target) <= aimRange.getInput()
                 && (!wallCheck.isToggled() || mc.thePlayer.canEntityBeSeen(target))
-                && Math.abs(MathHelper.wrapAngleTo180_float(getRotations(target)[0] - mc.thePlayer.rotationYaw))
+                && Math.abs(MathHelper.wrapAngleTo180_float(
+                getRotations(target)[0] - RotationHandler.getRotationYaw()))
                 <= aimFov.getInput() * 0.5D
                 && now < targetLockedUntilMillis) {
             return target;
@@ -357,37 +408,8 @@ public class AuraLB extends Module {
         return new float[]{PlayerRotation.getYaw(point), PlayerRotation.getPitch(point)};
     }
 
-    /**
-     * Moves by a sensitivity-sized mouse step without the wrap-around and overshoot edge cases in
-     * the older generic rotMove helper.
-     */
-    private float stepRotation(float current, float wanted, double maxStep, boolean wrap) {
-        double delta = wrap ? MathHelper.wrapAngleTo180_float(wanted - current) : wanted - current;
-        double distance = Math.abs(delta);
-        if (distance < 1.0E-4D) {
-            return current;
-        }
-
-        double step = Math.min(distance, Math.max(0.0D, maxStep));
-        double gcd = AimSimulator.getGCD();
-        if (gcd > 0.0D) {
-            double steps = Math.floor(step / gcd);
-            if (steps < 1.0D) {
-                if (distance < gcd) {
-                    return current;
-                }
-                steps = 1.0D;
-            }
-            // Keep the final increment quantised too; do not snap the last fraction of a step.
-            step = steps * gcd;
-        }
-
-        float next = (float) (current + Math.copySign(step, delta));
-        return wrap ? MathHelper.wrapAngleTo180_float(next) : next;
-    }
-
     private void attackIfReady(EntityLivingBase entity, float[] wanted) {
-        if (System.nanoTime() < nextAttackAtNanos) {
+        if (rot == null || System.nanoTime() < nextAttackAtNanos) {
             return;
         }
         if (attackKeyOnly.isToggled() && !mc.gameSettings.keyBindAttack.isKeyDown()) {
@@ -397,21 +419,23 @@ public class AuraLB extends Module {
             return;
         }
 
-        float yawError = Math.abs(MathHelper.wrapAngleTo180_float(mc.thePlayer.rotationYaw - wanted[0]));
-        float pitchError = Math.abs(mc.thePlayer.rotationPitch - wanted[1]);
+        float yawError = Math.abs(MathHelper.wrapAngleTo180_float(rot.x - wanted[0]));
+        float pitchError = Math.abs(rot.y - wanted[1]);
         if (yawError > accuracy.getInput() || pitchError > accuracy.getInput()) {
             return;
         }
 
-        // Use the game's already-computed crosshair result; do not issue an attack merely because
-        // a custom client-side distance test says the target is close enough.
+        // Confirm against a real ray trace of the angle the server is being sent, so a hit is never
+        // issued off a client-side distance test alone.
         Utils.attackEntity(entity, true);
         nextAttackAtNanos = System.nanoTime() + getAttackDelayNanos();
         startForwardTap();
     }
 
     private boolean isWithinReach(EntityLivingBase entity) {
-        MovingObjectPosition hit = mc.objectMouseOver;
+        MovingObjectPosition hit = rotationMode.getInput() == 1
+                ? RotationUtils.rayCast(reach.getInput(), rot.x, rot.y)
+                : mc.objectMouseOver;
         if (hit == null || hit.typeOfHit != MovingObjectPosition.MovingObjectType.ENTITY
                 || hit.entityHit != entity || hit.hitVec == null) {
             return false;
@@ -506,6 +530,7 @@ public class AuraLB extends Module {
 
     private void resetState() {
         target = null;
+        rot = null;
         nextAttackAtNanos = 0L;
         targetLockedUntilMillis = 0L;
         wTapTicksLeft = 0;

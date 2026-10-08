@@ -14,7 +14,7 @@ public class Gui extends Module {
     public static ModeSetting theme;
 
     public Gui() {
-        super("Gui", Module.category.client, 54);
+        super("Gui", Module.category.trash, 54);
         this.registerSetting(rainBowOutlines = new ButtonSetting("Rainbow outlines", true));
         this.registerSetting(removePlayerModel = new ButtonSetting("Remove player model", false));
         this.registerSetting(removeWatermark = new ButtonSetting("Remove watermark", false));

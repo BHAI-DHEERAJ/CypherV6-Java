@@ -1,8 +1,10 @@
 package keystrokesmod.mixins.impl.gui;
 
 import keystrokesmod.utility.render.MainMenu;
+import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraftforge.fml.client.GuiModList;
 import org.jetbrains.annotations.NotNull;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -28,5 +30,13 @@ public abstract class MixinGuiMainMenu extends GuiScreen {
     public void onInitGui(@NotNull CallbackInfo ci) {
         cypher_XD$mainMenu.init();
         ci.cancel();
+    }
+
+    @Inject(method = "actionPerformed", at = @At("HEAD"), cancellable = true)
+    public void onActionPerformed(GuiButton button, @NotNull CallbackInfo ci) {
+        if (button.id == 6) {
+            mc.displayGuiScreen(new GuiModList((GuiMainMenu) (Object) this));
+            ci.cancel();
+        }
     }
 }

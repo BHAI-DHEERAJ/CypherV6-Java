@@ -16,7 +16,7 @@ public class KeepSprint extends Module {
     private static SliderSetting chance;
 
     public KeepSprint() {
-        super("KeepSprint", Module.category.movement, 0);
+        super("KeepSprint", Module.category.trash, 0);
         this.registerSetting(new DescriptionSetting("Default is 40% motion reduction."));
         this.registerSetting(slow = new SliderSetting("Slow %", 40.0D, 0D, 100.0D, 1.0D));
         this.registerSetting(chance = new SliderSetting("Chance", 100.0, 0.0, 100.0, 1.0, "%"));

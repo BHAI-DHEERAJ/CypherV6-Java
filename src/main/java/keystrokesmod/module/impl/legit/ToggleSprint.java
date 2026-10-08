@@ -32,7 +32,7 @@ public class ToggleSprint extends Module {
     private boolean wasDown;
 
     public ToggleSprint() {
-        super("ToggleSprint", category.legit,
+        super("ToggleSprint", category.movement,
                 "Always sprints while you move. Holds the sprint key so vanilla keeps the state.");
 
         this.registerSetting(onlyForward = new ButtonSetting("Only forward", true,

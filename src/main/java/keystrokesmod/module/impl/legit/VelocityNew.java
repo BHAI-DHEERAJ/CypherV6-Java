@@ -47,7 +47,7 @@ public class VelocityNew extends Module {
     private long lastReactionNanos;
 
     public VelocityNew() {
-        super("VelocityNew", category.legit,
+        super("VelocityNew", category.combat,
                 "Counter-strafes with a short normal movement-key input; no camera snap or packet edits.");
 
         this.registerSetting(control = new ModeSetting("Control",

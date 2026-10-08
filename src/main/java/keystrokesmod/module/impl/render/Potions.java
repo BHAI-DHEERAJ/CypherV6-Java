@@ -8,7 +8,7 @@ public class Potions extends Module {
     public ButtonSetting removeNausea;
 
     public Potions() {
-        super("Potions", category.render);
+        super("Potions", category.trash);
         this.registerSetting(removeBlindness = new ButtonSetting("Remove blindness", true));
         this.registerSetting(removeNausea = new ButtonSetting("Remove nausea", true));
     }

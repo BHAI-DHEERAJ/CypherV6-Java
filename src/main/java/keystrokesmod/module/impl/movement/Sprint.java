@@ -11,7 +11,7 @@ public class Sprint extends Module {
     private final ModeSetting mode;
 
     public Sprint() {
-        super("Sprint", category.movement);
+        super("Sprint", category.trash);
         this.registerSetting(mode = new ModeSetting("Mode", new String[]{"Legit", "LegitMotion"}, 0));
     }
 
