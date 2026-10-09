@@ -4,7 +4,6 @@ import keystrokesmod.Client;
 import keystrokesmod.clickgui.ColorPickerScreen;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.Module;
-import keystrokesmod.module.ModuleManager;
 import keystrokesmod.module.setting.Setting;
 import keystrokesmod.module.setting.impl.ColorSetting;
 import keystrokesmod.utility.render.RenderUtils;
@@ -33,22 +32,6 @@ public class ColorComponent extends Component {
         int baseX = (int) this.parent.categoryComponent.getX();
         int baseY = (int) this.parent.categoryComponent.getY() + this.o;
         int width = this.parent.categoryComponent.gw();
-
-        if (ModuleManager.clientTheme.test.isToggled()) {
-            RenderUtils.drawRoundedRectangle(baseX, baseY, baseX + width, baseY + 11, 4, Component.MODERN_ROW);
-            GL11.glPushMatrix();
-            GL11.glScaled(0.5D, 0.5D, 0.5D);
-            getFont().drawString(
-                    this.colorSetting.getName(),
-                    (float) ((int) ((float) (baseX + 6) * 2.0F)),
-                    (float) ((int) ((float) (baseY + 2) * 2.0F)),
-                    Component.MODERN_TEXT, true
-            );
-            GL11.glPopMatrix();
-            RenderUtils.drawRoundedRectangle(baseX + width - 24, baseY + 2, baseX + width - 8, baseY + 9, 3, this.colorSetting.getValue());
-            RenderUtils.drawRoundedRectangleOutline(baseX + width - 24, baseY + 2, baseX + width - 8, baseY + 9, 3, 1, new Color(255, 255, 255, 50).getRGB());
-            return;
-        }
 
         GL11.glPushMatrix();
         GL11.glScaled(0.5D, 0.5D, 0.5D);

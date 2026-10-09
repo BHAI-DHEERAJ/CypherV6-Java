@@ -24,14 +24,6 @@ public abstract class Component implements IComponent {
     public static final int NEW_TOGGLE_DEFAULT_COLOR = (new Color(8, 136, 231)).getRGB();
     public static final int NEW_TOGGLE_HOVER_COLOR = (new Color(5, 90, 152)).getRGB();
 
-    public static final int MODERN_ROW = new Color(22, 22, 26, 230).getRGB();
-    public static final int MODERN_ROW_HOVER = new Color(38, 38, 44).getRGB();
-    public static final int MODERN_TEXT = new Color(235, 235, 235).getRGB();
-    public static final int MODERN_TEXT_DIM = new Color(160, 160, 160).getRGB();
-    public static final int MODERN_VALUE = new Color(135, 135, 145).getRGB();
-    public static final int MODERN_MODULE_OFF = new Color(30, 30, 30).getRGB();
-    public static final int MODERN_MODULE_HOVER = new Color(45, 45, 50).getRGB();
-
     protected ModuleComponent parent;
     protected int color = DEFAULT_COLOR;
     protected int toggleColor = TOGGLE_DEFAULT_COLOR;
@@ -46,8 +38,8 @@ public abstract class Component implements IComponent {
     public final void drawScreen(int x, int y) {
         boolean hover = isHover(x, y);
         if (ModuleManager.clientTheme.test.isToggled()) {
-            color = hover ? MODERN_TEXT : MODERN_TEXT_DIM;
-            toggleColor = MODERN_TEXT;
+            color = hover ? NEW_HOVER_COLOR : NEW_DEFAULT_COLOR;
+            toggleColor = hover ? NEW_TOGGLE_HOVER_COLOR : NEW_TOGGLE_DEFAULT_COLOR;
         } else {
             color = hover ? HOVER_COLOR : DEFAULT_COLOR;
             toggleColor = hover ? TOGGLE_HOVER_COLOR : TOGGLE_DEFAULT_COLOR;

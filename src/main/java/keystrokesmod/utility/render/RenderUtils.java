@@ -909,28 +909,6 @@ public class RenderUtils {
         GlStateManager.color(1, 1, 1, 1);
     }
 
-    public static void fillCircle(double cx, double cy, double radius, int color) {
-        float a = (color >> 24 & 0xFF) / 255.0F;
-        float r = (float) (color >> 16 & 0xFF) / 255.0F;
-        float g = (float) (color >> 8 & 0xFF) / 255.0F;
-        float b = (float) (color & 0xFF) / 255.0F;
-
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glDisable(GL11.GL_TEXTURE_2D);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        GL11.glColor4f(r, g, b, a);
-        GL11.glBegin(GL11.GL_TRIANGLE_FAN);
-        GL11.glVertex2d(cx, cy);
-        for (int i = 0; i <= 24; i++) {
-            double t = i * Math.PI * 2.0 / 24.0;
-            GL11.glVertex2d(cx + Math.sin(t) * radius, cy + Math.cos(t) * radius);
-        }
-        GL11.glEnd();
-        GL11.glEnable(GL11.GL_TEXTURE_2D);
-        GL11.glDisable(GL11.GL_BLEND);
-        GlStateManager.color(1, 1, 1, 1);
-    }
-
     public static int setAlpha(int rgb, double alpha) {
         if (alpha < 0 || alpha > 1) {
             alpha = 0.5;

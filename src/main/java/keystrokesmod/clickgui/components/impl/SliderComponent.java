@@ -2,25 +2,19 @@ package keystrokesmod.clickgui.components.impl;
 
 import keystrokesmod.Client;
 import keystrokesmod.clickgui.components.Component;
-import keystrokesmod.module.ModuleManager;
 import keystrokesmod.module.impl.client.Gui;
 import keystrokesmod.module.setting.Setting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.profile.ProfileModule;
-import keystrokesmod.utility.render.Animation;
-import keystrokesmod.utility.render.Easing;
 import keystrokesmod.utility.render.RenderUtils;
 import org.lwjgl.opengl.GL11;
 
-import java.awt.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
 public class SliderComponent extends Component {
     private final SliderSetting sliderSetting;
-    private final Animation knobAnim = new Animation(Easing.EASE_OUT_EXPO, 180);
-    private boolean hovering;
     private int o;
     private int x;
     private int y;
@@ -41,10 +35,6 @@ public class SliderComponent extends Component {
     }
 
     public void render() {
-        if (ModuleManager.clientTheme.test.isToggled()) {
-            renderModern();
-            return;
-        }
         RenderUtils.drawRoundedRectangle(this.parent.categoryComponent.getX() + 4, this.parent.categoryComponent.getY() + this.o + 11, this.parent.categoryComponent.getX() + 4 + this.parent.categoryComponent.gw() - 8, this.parent.categoryComponent.getY() + this.o + 15, 3, -12302777);
         int l = this.parent.categoryComponent.getX() + 4;
         int r = this.parent.categoryComponent.getX() + 4 + (int) this.w;
@@ -72,49 +62,6 @@ public class SliderComponent extends Component {
         GL11.glPopMatrix();
     }
 
-    private void renderModern() {
-        int x = this.parent.categoryComponent.getX();
-        int y = this.parent.categoryComponent.getY() + this.o;
-        int gw = this.parent.categoryComponent.gw();
-
-        RenderUtils.drawRoundedRectangle(x, y, x + gw, y + 16, 4, hovering ? Component.MODERN_ROW_HOVER : Component.MODERN_ROW);
-
-        double input = this.sliderSetting.getInput();
-        String info = this.sliderSetting.getPrettyInfo();
-        String value;
-        if (this.sliderSetting.isString) {
-            value = this.sliderSetting.getOptions()[(int) this.sliderSetting.getInput()];
-        } else {
-            value = Utils.isWholeNumber(input) ? (int) input + "" : String.valueOf(input);
-        }
-        String rightStr = value + (!info.isEmpty() ? " " + info : "");
-
-        GL11.glPushMatrix();
-        GL11.glScaled(0.5D, 0.5D, 0.5D);
-        getFont().drawString(this.sliderSetting.getName(), (float) ((int) ((float) (x + 6) * 2.0F)), (float) ((int) ((float) (y + 2) * 2.0F)), Component.MODERN_TEXT, false);
-        double rightX = (x + gw - 6) * 2 - getFont().width(rightStr);
-        getFont().drawString(rightStr, rightX, (float) ((int) ((float) (y + 2) * 2.0F)), hovering ? RenderUtils.setAlpha(Gui.getColor(), 1) : Component.MODERN_VALUE, false);
-        GL11.glPopMatrix();
-
-        double min = this.sliderSetting.getMin();
-        double max = this.sliderSetting.getMax();
-        int tl = x + 6;
-        int tr = x + gw - 6;
-        double frac = (max == min) ? 0 : (input - min) / (max - min);
-        double target = tl + (tr - tl) * frac;
-        this.knobAnim.run(target);
-        target = Math.min(Math.max(target, tl + 2), tr - 2);
-        double knobX = this.d ? target : Math.min(Math.max(this.knobAnim.getValue(), tl + 2), tr - 2);
-
-        RenderUtils.drawRoundedRectangle(tl, y + 11, tr, y + 15, 2, new Color(12, 12, 14).getRGB());
-        if (knobX > tl + 1) {
-            RenderUtils.drawRoundedRectangle(tl, y + 11, (float) knobX, y + 15, 2, RenderUtils.setAlpha(Gui.getColor(), 0.9));
-        }
-        float ty = y + 13.0F;
-        RenderUtils.fillCircle(knobX, ty, 5, RenderUtils.setAlpha(Gui.getColor(), 0.3));
-        RenderUtils.fillCircle(knobX, ty, 3.5, Gui.getColor());
-    }
-
     public void so(int n) {
         this.o = n;
     }
@@ -122,7 +69,6 @@ public class SliderComponent extends Component {
     public void onDrawScreen(int x, int y) {
         this.y = this.parent.categoryComponent.getY() + this.o;
         this.x = this.parent.categoryComponent.getX();
-        this.hovering = this.u(x, y) || this.i(x, y);
         double d = Math.min(this.parent.categoryComponent.gw() - 8, (0 >= x - this.x) ? 0 : x - this.x);
         this.w = (double) (this.parent.categoryComponent.gw() - 8) * (this.sliderSetting.getInput() - this.sliderSetting.getMin()) / (this.sliderSetting.getMax() - this.sliderSetting.getMin());
         if (this.d) {

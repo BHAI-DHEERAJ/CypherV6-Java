@@ -3,11 +3,9 @@ package keystrokesmod.clickgui.components.impl;
 import keystrokesmod.Client;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.Module;
-import keystrokesmod.module.ModuleManager;
 import keystrokesmod.module.impl.client.Gui;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.profile.ProfileModule;
-import keystrokesmod.utility.render.RenderUtils;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.opengl.GL11;
 
@@ -29,33 +27,9 @@ public class BindComponent extends Component {
     }
 
     public void render() {
-        if (ModuleManager.clientTheme.test.isToggled()) {
-            renderModern();
-            return;
-        }
         GL11.glPushMatrix();
         GL11.glScaled(0.5D, 0.5D, 0.5D);
         this.drawString(!this.parent.mod.canBeEnabled() && this.parent.mod.script == null ? "Module cannot be bound." : this.isBinding ? "Press a key..." : "Current bind: '§e" + Utils.getKeyName(this.parent.mod.getKeycode()) + "§r'");
-        GL11.glPopMatrix();
-    }
-
-    private void renderModern() {
-        int x = this.parent.categoryComponent.getX();
-        int y = this.y;
-        int gw = this.parent.categoryComponent.gw();
-
-        RenderUtils.drawRoundedRectangle(x, y, x + gw, y + 11, 4, Component.MODERN_ROW);
-
-        GL11.glPushMatrix();
-        GL11.glScaled(0.5D, 0.5D, 0.5D);
-        if (this.isBinding) {
-            getFont().drawString("Press a key...", (float) ((x + 6) * 2), (float) ((y + 2) * 2), Gui.getColor(), false);
-        } else {
-            getFont().drawString("Key", (float) ((x + 6) * 2), (float) ((y + 2) * 2), Component.MODERN_TEXT, false);
-            String bindName = Utils.getKeyName(this.parent.mod.getKeycode());
-            double rightX = (x + gw - 6) * 2 - getFont().width(bindName);
-            getFont().drawString(bindName, rightX, (float) ((y + 2) * 2), Component.MODERN_VALUE, false);
-        }
         GL11.glPopMatrix();
     }
 
