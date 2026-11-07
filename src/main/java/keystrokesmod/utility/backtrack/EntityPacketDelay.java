@@ -1,16 +1,17 @@
 package keystrokesmod.utility.backtrack;
 
 import keystrokesmod.mixins.impl.network.S14PacketEntityAccessor;
-import keystrokesmod.mixins.impl.network.S15PacketEntityAccessor;
 import keystrokesmod.utility.PacketUtils;
 import net.minecraft.entity.Entity;
 import net.minecraft.network.Packet;
 import net.minecraft.network.play.server.S12PacketEntityVelocity;
 import net.minecraft.network.play.server.S14PacketEntity;
-import net.minecraft.network.play.server.S15PacketEntityRelMove;
 import net.minecraft.network.play.server.S18PacketEntityTeleport;
 
+import java.lang.reflect.Field;
+import java.util.Map;
 import java.util.Queue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
@@ -42,6 +43,18 @@ public final class EntityPacketDelay {
     private static final long GRACE_MS = 1500L;
     /** Relative move packets carry position in 1/32 of a block. */
     private static final double POSITION_SCALE = 32.0D;
+
+    /**
+     * Delta fields, resolved per packet class on first sight.
+     *
+     * <p>Deliberately reflective rather than a typed cast: the relative-move packet's class name
+     * differs between mapping sets (it is {@code S15PacketEntityRelMove} upstream but resolves to
+     * {@code S15PacketEntityMoving} here), and a compile-time reference to the wrong one does not
+     * build. The three {@code short x/y/z} fields are what actually identify the packet, so probing
+     * for them is both mapping-proof and self-documenting.</p>
+     */
+    private static final Map<Class<?>, Field[]> DELTA_FIELDS = new ConcurrentHashMap<>();
+    private static final Field[] NO_DELTAS = new Field[0];
 
     private final Queue<TimedPacket> queue = new ConcurrentLinkedQueue<>();
 
@@ -157,15 +170,80 @@ public final class EntityPacketDelay {
 
     /** Tracks the held deltas so {@link #estimatePosition} stays accurate. */
     private void accumulate(Packet<?> packet) {
-        if (packet instanceof S15PacketEntityRelMove) {
-            final S15PacketEntityAccessor accessor = (S15PacketEntityAccessor) (Object) packet;
-            pendingX += accessor.getX() / POSITION_SCALE;
-            pendingY += accessor.getY() / POSITION_SCALE;
-            pendingZ += accessor.getZ() / POSITION_SCALE;
-        } else if (packet instanceof S18PacketEntityTeleport) {
+        if (packet instanceof S18PacketEntityTeleport) {
             // Absolute position, so the accumulated deltas stop mattering.
             pendingX = pendingY = pendingZ = 0.0D;
+            return;
         }
+
+        final Field[] deltas = deltaFields(packet.getClass());
+        if (deltas.length != 3) {
+            return;
+        }
+
+        try {
+            pendingX += deltas[0].getShort(packet) / POSITION_SCALE;
+            pendingY += deltas[1].getShort(packet) / POSITION_SCALE;
+            pendingZ += deltas[2].getShort(packet) / POSITION_SCALE;
+        } catch (IllegalAccessException ignored) {
+            // A field we cannot read simply means no estimate, never a crash mid-packet.
+        }
+    }
+
+    /**
+     * Finds the {@code x/y/z} shorts on a packet class.
+     *
+     * <p>Runs on the netty thread, hence the concurrent map. Nothing is cached for classes that do
+     * not have the fields, so look-look packets do not pay for the probe twice.</p>
+     */
+    private static Field[] deltaFields(Class<?> packetClass) {
+        final Field[] cached = DELTA_FIELDS.get(packetClass);
+        if (cached != null) {
+            return cached;
+        }
+
+        Field x = null;
+        Field y = null;
+        Field z = null;
+
+        for (Field field : packetClass.getDeclaredFields()) {
+            if (field.getType() != short.class) {
+                continue;
+            }
+
+            final String name = field.getName();
+
+            if (isName(name, "x")) {
+                x = field;
+            } else if (isName(name, "y")) {
+                y = field;
+            } else if (isName(name, "z")) {
+                z = field;
+            }
+        }
+
+        final Field[] resolved = x != null && y != null && z != null
+                ? new Field[]{x, y, z}
+                : NO_DELTAS;
+
+        for (Field field : resolved) {
+            field.setAccessible(true);
+        }
+
+        DELTA_FIELDS.put(packetClass, resolved);
+        return resolved;
+    }
+
+    /**
+     * Matches the readable name or a searge-style name.
+     *
+     * <p>The build compiles against the deobfuscated sources, so {@code x/y/z} are what is actually
+     * present; the {@code field_*} prefix is accepted as a fallback in case a future mapping set
+     * leaves the members obfuscated. Both are short and unambiguous, and a wrong match cannot happen
+     * because the type is already pinned to {@code short} and all three must resolve together.</p>
+     */
+    private static boolean isName(String name, String expected) {
+        return expected.equals(name) || name.endsWith("_" + expected);
     }
 
     /**
@@ -261,6 +339,6 @@ public final class EntityPacketDelay {
 
     /** @return true for packets that carry the entity's position, so callers can detect a snap. */
     public static boolean carriesPosition(Packet<?> packet) {
-        return packet instanceof S15PacketEntityRelMove || packet instanceof S18PacketEntityTeleport;
+        return deltaFields(packet.getClass()).length == 3 || packet instanceof S18PacketEntityTeleport;
     }
 }

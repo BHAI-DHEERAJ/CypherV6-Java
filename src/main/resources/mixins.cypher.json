@@ -40,7 +40,6 @@
     "network.MixinNetworkManager",
     "network.S08PacketPlayerPosLookAccessor",
     "network.S14PacketEntityAccessor",
-    "network.S15PacketEntityAccessor",
     "network.S27PacketExplosionAccessor",
     "render.ItemRendererAccessor",
     "render.MixinEntityRenderer",
