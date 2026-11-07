@@ -28,7 +28,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = {GuiIngame.class, GuiIngameForge.class})
 public abstract class MixinGuiIngame {
 
-    @Inject(method = "renderScoreboard", at = @At("HEAD"), cancellable = true, require = 0)
+    // The full descriptor, because the name alone is ambiguous with two target classes: the
+    // annotation processor refuses to pick one and the build fails outright. Both classes declare
+    // this same signature, so one descriptor covers both.
+    @Inject(method = "renderScoreboard(Lnet/minecraft/scoreboard/ScoreObjective;Lnet/minecraft/client/gui/ScaledResolution;)V",
+            at = @At("HEAD"), cancellable = true, require = 0)
     public void onRenderScoreboard(@NotNull CallbackInfo ci) {
         final HudLB module = ModuleManager.hudLB;
         if (module != null && module.isEnabled() && module.isScoreboardToggled()) {
