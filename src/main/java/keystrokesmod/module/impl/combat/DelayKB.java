@@ -15,6 +15,7 @@ import net.minecraft.network.login.client.C00PacketLoginStart;
 import net.minecraft.network.login.client.C01PacketEncryptionResponse;
 import net.minecraft.network.play.client.C00PacketKeepAlive;
 import net.minecraft.network.play.client.C01PacketChatMessage;
+import net.minecraft.network.play.client.C03PacketPlayer;
 import net.minecraft.network.play.client.C0FPacketConfirmTransaction;
 import net.minecraft.network.status.client.C00PacketServerQuery;
 import org.jetbrains.annotations.NotNull;
@@ -147,7 +148,7 @@ public class DelayKB extends Module {
      * inventory) has to go out on time or the server acts on a state the client has already left.
      */
     private static boolean isMovement(Packet<?> packet) {
-        return packet instanceof net.minecraft.network.play.client.C03PacketPlayer;
+        return packet instanceof C03PacketPlayer;
     }
 
     private void flush() {
