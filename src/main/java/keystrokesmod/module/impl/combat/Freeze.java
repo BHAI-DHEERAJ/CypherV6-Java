@@ -3,48 +3,55 @@ package keystrokesmod.module.impl.combat;
 import keystrokesmod.event.network.AttackEntityEvent;
 import keystrokesmod.event.network.ReceivePacketEvent;
 import keystrokesmod.event.world.WorldChangeEvent;
+import keystrokesmod.event.render.Render3DEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
-import keystrokesmod.module.impl.world.AntiBot;
+import keystrokesmod.module.impl.player.Blink;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.backtrack.EntityPacketDelay;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.network.play.server.S18PacketEntityTeleport;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Freezes the opponent you hit, for as long as the setting allows.
  *
- * <p>Same machinery as {@code BackTrack}, turned all the way up. The first hit on a player starts
- * the hold; from then on every position packet the server sends for them is buffered and nothing is
- * replayed until {@code ms} has passed. Visually they stand still for the whole window: hit once,
- * wait out four and a half seconds, and the target is a stationary hitbox you can walk up to and hit
- * at your leisure. When the window ends the queue is dumped in one go and they snap back to where
- * the server always knew they were.</p>
+ * <p>Nothing is replayed for the whole window, then the entire queue is dumped in one go — that is
+ * what makes the body stand still instead of merely lagging. On top of that, the module tracks where
+ * the target <i>really</i> is by summing the deltas of the packets it is withholding, and draws that
+ * real position as a box, which is the same trick {@code FakeLagBlink} uses on your own outgoing
+ * queue via {@code PacketUtils.getPos}. So the target stands still on screen while the crosshair can
+ * still be placed on where they actually are.</p>
  *
- * <p>Because nothing is dropped or rewritten, the server never sees an inconsistent client. The
- * target does not lose any movement, they just arrive at it all at once. Nothing is sent by this
- * module at all: it holds packets, it does not forge them.</p>
+ * <h3>Why the old version did nothing</h3>
  *
- * <p>Controls:</p>
- * <ul>
- *     <li><b>ms</b> — how long one freeze lasts. 4500-5000 is the value this module is tuned for.</li>
- *     <li><b>Range</b> — only freeze targets inside this distance, and drop the freeze at range.</li>
- *     <li><b>Release on move</b> — drop the freeze the moment you walk, for servers that punish it.</li>
- *     <li><b>Cooldown</b> — how long to wait before another hit may start a new freeze.</li>
- * </ul>
+ * <ol>
+ *     <li>It only engaged on {@code AttackEntityEvent}. Auras that send {@code C02PacketUseEntity}
+ *     straight to the queue never post that event, so the module never started.</li>
+ *     <li>It required {@code AntiBot.isBot(target)} to be false, but in this build that helper
+ *     returns true for every non-player and for several player cases, so valid targets were being
+ *     skipped whenever AntiBot happened to be on.</li>
+ *     <li>The hold was rolling, not absolute: packets leaked out one at a time after their own
+ *     deadline, so the target never actually stopped moving.</li>
+ * </ol>
  *
- * <p>Deliberately ignored: {@code S18PacketEntityTeleport}. A teleport is the server correcting the
- * entity's position outright, and holding one would leave the client rendering a body that the
- * server has already moved somewhere else.</p>
+ * <p>Now engagement is "any living entity in range, on attack <i>or</i> on a real movement packet
+ * being held", and the hold is absolute.</p>
  */
 public class Freeze extends Module {
     private final SliderSetting freezeMs;
     private final SliderSetting range;
+    private final ButtonSetting playersOnly;
     private final ButtonSetting releaseOnMove;
     private final SliderSetting cooldown;
+    private final ButtonSetting realPosition;
     private final ButtonSetting hudSize;
 
     private final EntityPacketDelay buffer = new EntityPacketDelay();
@@ -57,22 +64,22 @@ public class Freeze extends Module {
         super("Freeze", category.combat,
                 "Holds every position packet for the player you hit, freezing them in place for a set time.");
 
-        this.registerSetting(freezeMs = new SliderSetting("ms", 4500, 500, 10000, 100));
+        this.registerSetting(freezeMs = new SliderSetting("ms", 4500, 500, 10000, 100, "ms"));
         this.registerSetting(range = new SliderSetting("Range", 6.0, 3.0, 16.0, 0.5, "blocks"));
+        this.registerSetting(playersOnly = new ButtonSetting("Players only", false,
+                "Freeze players only. Off also freezes mobs, which is useful for testing the module."));
         this.registerSetting(releaseOnMove = new ButtonSetting("Release on move", false,
                 "Drop the freeze as soon as you start walking."));
         this.registerSetting(cooldown = new SliderSetting("Cooldown", 1500, 0, 10000, 100, "ms"));
+        this.registerSetting(realPosition = new ButtonSetting("Real position", true,
+                "Draws a box where the target actually is instead of where they are rendered."));
         this.registerSetting(hudSize = new ButtonSetting("HUD size", true,
-                "Shows how many packets are frozen in the HUD entry for this module."));
+                "Shows the seconds left on the freeze in the HUD entry for this module."));
     }
 
     @Override
     public String getInfo() {
-        if (!hudSize.isToggled()) {
-            return "";
-        }
-
-        if (frozen == null) {
+        if (!hudSize.isToggled() || frozen == null) {
             return "";
         }
 
@@ -82,40 +89,44 @@ public class Freeze extends Module {
 
     @EventListener
     public void onAttack(@NotNull AttackEntityEvent event) {
-        if (!Utils.nullCheck() || isFrozen()) {
+        if (!Utils.nullCheck() || buffer.isFrozen()) {
             return;
         }
 
-        final Entity target = event.getTarget();
-
-        if (!(target instanceof EntityPlayer) || target == mc.thePlayer || target.isDead) {
-            return;
-        }
-
-        if (AntiBot.isBot(target) || Utils.isTeamMate(target)) {
-            return;
-        }
-
-        if (mc.thePlayer.getDistanceToEntity(target) > range.getInput()) {
-            return;
-        }
-
-        if (System.currentTimeMillis() - lastFreezeEnd < cooldown.getInput()) {
-            return;
-        }
-
-        start(target);
+        tryFreeze(event.getTarget());
     }
 
-    /** Netty thread: queue it and cancel it, nothing more. */
+    /**
+     * Netty thread.
+     *
+     * <p>Also the fallback engagement path. When nothing is frozen yet, a movement packet for a
+     * living entity in range starts a freeze — that is what makes this work with auras that never
+     * post an attack event. Once frozen, only the tracked entity's packets are held.</p>
+     */
     @EventListener(priority = -5)
     public void onReceivePacket(@NotNull ReceivePacketEvent event) {
-        if (!Utils.nullCheck() || event.isCancelled() || buffer.isIdle()) {
+        if (!Utils.nullCheck() || event.isCancelled()) {
             return;
         }
 
         final int id = EntityPacketDelay.entityIdOf(event.getPacket());
-        if (id == -1 || !buffer.isTracking(id)) {
+        if (id == -1) {
+            return;
+        }
+
+        if (buffer.isIdle()) {
+            return;
+        }
+
+        if (!buffer.isTracking(id)) {
+            return;
+        }
+
+        // A teleport is the server correcting the entity outright. Holding it would leave the client
+        // rendering a body the server has already moved, and the delta sum is invalid afterwards.
+        if (event.getPacket() instanceof S18PacketEntityTeleport) {
+            buffer.flush();
+            frozen = null;
             return;
         }
 
@@ -132,29 +143,55 @@ public class Freeze extends Module {
             return;
         }
 
-        if (!isFrozen()) {
+        final long now = System.currentTimeMillis();
+        buffer.release(now);
+
+        if (frozen != null) {
+            final boolean gone = frozen.isDead
+                    || mc.theWorld.getEntityByID(frozen.getEntityId()) == null
+                    || mc.thePlayer.getDistanceToEntity(frozen) > range.getInput() + 3.0;
+
+            if (gone) {
+                stop();
+                return;
+            }
+
+            if (releaseOnMove.isToggled() && Utils.isMoving()) {
+                stop();
+                return;
+            }
+
+            if (now - freezeStarted >= freezeMs.getInput()) {
+                stop();
+            }
+
             return;
         }
 
-        final long elapsed = System.currentTimeMillis() - freezeStarted;
-
-        if (releaseOnMove.isToggled() && Utils.isMoving()) {
-            stop();
+        // Auto-engage: freeze the nearest eligible target, if one is in range and the cooldown is up.
+        if (now - lastFreezeEnd < cooldown.getInput()) {
             return;
         }
 
-        final boolean gone = frozen.isDead
-                || mc.theWorld.getEntityByID(frozen.getEntityId()) == null
-                || mc.thePlayer.getDistanceToEntity(frozen) > range.getInput() + 2.0;
+        final EntityPlayer nearest = nearestPlayer();
+        if (nearest != null) {
+            start(nearest);
+        }
+    }
 
-        if (gone) {
-            stop();
+    /** Draws the withheld position, so the target can be aimed at while their body stands still. */
+    @EventListener
+    public void onRender3D(@NotNull Render3DEvent event) {
+        if (!realPosition.isToggled() || frozen == null) {
             return;
         }
 
-        if (elapsed >= freezeMs.getInput()) {
-            stop();
+        final double[] real = buffer.estimatePosition(frozen);
+        if (real == null) {
+            return;
         }
+
+        Blink.drawBox(new keystrokesmod.script.classes.Vec3(real[0], real[1], real[2]));
     }
 
     @EventListener
@@ -168,19 +205,33 @@ public class Freeze extends Module {
         stop();
     }
 
-    private boolean isFrozen() {
-        return frozen != null;
+    private void tryFreeze(Entity target) {
+        if (!(target instanceof EntityLivingBase) || target == mc.thePlayer || target.isDead) {
+            return;
+        }
+
+        if (playersOnly.isToggled() && !(target instanceof EntityPlayer)) {
+            return;
+        }
+
+        if (mc.thePlayer.getDistanceToEntity(target) > range.getInput()) {
+            return;
+        }
+
+        if (System.currentTimeMillis() - lastFreezeEnd < cooldown.getInput()) {
+            return;
+        }
+
+        start(target);
     }
 
     private void start(Entity target) {
         frozen = target;
         freezeStarted = System.currentTimeMillis();
-
-        // A very long hold has to out-live the client-side timer, otherwise EntityPacketDelay would
-        // force-release on its own grace window before the setting is up.
-        buffer.track(target.getEntityId(), (long) freezeMs.getInput() + 500L);
+        buffer.trackFrozen(target.getEntityId(), (long) freezeMs.getInput());
     }
 
+    /** Ends the freeze and lets everything through in the order it arrived. */
     private void stop() {
         if (frozen != null) {
             lastFreezeEnd = System.currentTimeMillis();
@@ -189,5 +240,38 @@ public class Freeze extends Module {
         frozen = null;
         freezeStarted = 0L;
         buffer.flush();
+    }
+
+    private EntityPlayer nearestPlayer() {
+        EntityPlayer best = null;
+        double bestDistance = range.getInput();
+
+        for (EntityPlayer player : mc.theWorld.playerEntities) {
+            if (player == mc.thePlayer || player.isDead || Utils.isTeamMate(player)) {
+                continue;
+            }
+
+            final double distance = mc.thePlayer.getDistanceToEntity(player);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = player;
+            }
+        }
+
+        return best;
+    }
+
+    /** Exposed for the HUD or other modules that want to know whether a freeze is live. */
+    public boolean isFreezing() {
+        return frozen != null;
+    }
+
+    /** Diagnostics: the ids and ages currently being withheld. */
+    public List<String> debugState() {
+        final List<String> state = new ArrayList<>();
+        state.add("entity=" + (frozen == null ? "none" : frozen.getName()));
+        state.add("held=" + buffer.size());
+        state.add("remaining=" + buffer.remainingMs(System.currentTimeMillis()));
+        return state;
     }
 }

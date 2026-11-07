@@ -2,41 +2,46 @@ package keystrokesmod.module.impl.combat;
 
 import keystrokesmod.event.network.AttackEntityEvent;
 import keystrokesmod.event.network.ReceivePacketEvent;
+import keystrokesmod.event.render.Render3DEvent;
 import keystrokesmod.event.world.WorldChangeEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
-import keystrokesmod.module.impl.world.AntiBot;
+import keystrokesmod.module.impl.player.Blink;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.backtrack.EntityPacketDelay;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.network.play.server.S18PacketEntityTeleport;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Freezes one opponent's position stream for a rolling window while you fight them.
+ * Holds an opponent's position stream for a rolling window while you fight them.
  *
- * <p>The inbound twin of {@code FakeLagBlink}. Whenever you hit somebody, every movement packet
- * that server sends for them is held for {@code hold} milliseconds and then replayed in the order
- * it arrived. Because the packets are only replayed, never dropped or rewritten, the server and the
- * client end up at exactly the same place they would have without the module; they just get there a
- * little late. What that buys you is a target whose rendered position sits in the recent past, so
- * the hitbox you are aiming at is the one you were looking at a moment ago rather than the one that
- * rubber-banded away.</p>
+ * <p>Every movement packet the server sends for the target is replayed {@code hold} milliseconds
+ * after it arrived, so their rendered body sits in the recent past while the server is already
+ * somewhere else. The queued deltas are summed as they come in, which gives the real position of the
+ * target at any moment — the same estimate {@code FakeLagBlink} keeps for your own movement via
+ * {@code PacketUtils.getPos}. With {@code Real position} on, that estimate is drawn as a box, so the
+ * gap between the body on screen and the body you should be aiming at is visible.</p>
  *
- * <p>Why the delay is smaller than {@code Freeze}: a rolling window has to be short enough that
- * packets still drain continuously. Past roughly {@code 1 / server tick rate} of backlog the mob
- * layer starts teleporting in visible steps instead of interpolating. Freeze is the version that
- * deliberately goes all the way.</p>
+ * <h3>Why the old version did nothing</h3>
  *
- * <p>Scope: only <i>other players</i>. Mobs and items do not need it, and holding your own entity's
- * packets would fight the client's prediction loop.</p>
+ * <ul>
+ *     <li>It engaged only on {@code AttackEntityEvent}, which auras that write
+ *     {@code C02PacketUseEntity} straight into the queue never post.</li>
+ *     <li>Target selection ran {@code AntiBot.isBot}, which returns true for every non-player and
+ *     several player cases, so real opponents were skipped whenever AntiBot was enabled.</li>
+ *     <li>It ignored {@code S18PacketEntityTeleport} entirely, so a server correction left the
+ *     estimate permanently offset.</li>
+ * </ul>
  */
 public class BackTrack extends Module {
     private final SliderSetting hold;
     private final SliderSetting engageRange;
     private final ButtonSetting onAttackOnly;
+    private final ButtonSetting realPosition;
     private final ButtonSetting showHeldPackets;
 
     private final EntityPacketDelay buffer = new EntityPacketDelay();
@@ -47,10 +52,12 @@ public class BackTrack extends Module {
         super("BackTrack", category.combat,
                 "Holds an opponent's movement packets for a moment, so their hitbox lags behind.");
 
-        this.registerSetting(hold = new SliderSetting("Hold", 300, 100, 2000, 50, "ms"));
+        this.registerSetting(hold = new SliderSetting("Hold", 300, 50, 1000, 25, "ms"));
         this.registerSetting(engageRange = new SliderSetting("Range", 6.0, 3.0, 16.0, 0.5, "blocks"));
-        this.registerSetting(onAttackOnly = new ButtonSetting("Only after attacking", true,
-                "Only engage on players you have actually hit, rather than anyone in range."));
+        this.registerSetting(onAttackOnly = new ButtonSetting("Only after attacking", false,
+                "Only engage on players you have hit. Off tracks the nearest opponent automatically."));
+        this.registerSetting(realPosition = new ButtonSetting("Real position", true,
+                "Draws a box where the target actually is, instead of where they are rendered."));
         this.registerSetting(showHeldPackets = new ButtonSetting("HUD size", true,
                 "Shows the number of held packets in the HUD entry for this module."));
     }
@@ -67,6 +74,7 @@ public class BackTrack extends Module {
         }
 
         final Entity target = event.getTarget();
+
         if (!(target instanceof EntityPlayer) || target == mc.thePlayer || target.isDead) {
             return;
         }
@@ -76,15 +84,15 @@ public class BackTrack extends Module {
         }
 
         tracked = target;
-        buffer.track(target.getEntityId(), (long) hold.getInput());
+        buffer.trackRolling(target.getEntityId(), (long) hold.getInput());
     }
 
     /**
      * Netty thread. Only the concurrent queue and the volatile target id are touched here.
      *
-     * <p>{@code event.isCancelled()} is respected so this never double-holds a packet another
-     * module already took; if somebody else is holding it, replaying it from here would duplicate
-     * it.</p>
+     * <p>A teleport means the server moved the entity outright, so the held rollback is already
+     * wrong: flush it and let the correction through, instead of freezing a position the server has
+     * abandoned.</p>
      */
     @EventListener(priority = -5)
     public void onReceivePacket(@NotNull ReceivePacketEvent event) {
@@ -94,6 +102,12 @@ public class BackTrack extends Module {
 
         final int id = EntityPacketDelay.entityIdOf(event.getPacket());
         if (id == -1 || !buffer.isTracking(id)) {
+            return;
+        }
+
+        if (event.getPacket() instanceof S18PacketEntityTeleport) {
+            buffer.flush();
+            tracked = null;
             return;
         }
 
@@ -113,11 +127,11 @@ public class BackTrack extends Module {
 
         buffer.release(System.currentTimeMillis());
 
-        if (!onAttackOnly.isToggled() && tracked == null) {
+        if (!onAttackOnly.isToggled() && (tracked == null || tracked.isDead)) {
             final EntityPlayer nearest = nearestTarget();
             if (nearest != null) {
                 tracked = nearest;
-                buffer.track(nearest.getEntityId(), (long) hold.getInput());
+                buffer.trackRolling(nearest.getEntityId(), (long) hold.getInput());
             }
         }
 
@@ -132,10 +146,25 @@ public class BackTrack extends Module {
             }
         }
 
-        // Nobody to hold for any more: make sure a queued packet cannot sit there forever.
+        // Nobody to hold for any more: never leave a packet stuck in the queue.
         if (tracked == null && !buffer.isIdle()) {
             buffer.flush();
         }
+    }
+
+    /** Marks the real position of the target, so the offset from their rendered body is visible. */
+    @EventListener
+    public void onRender3D(@NotNull Render3DEvent event) {
+        if (!realPosition.isToggled() || tracked == null) {
+            return;
+        }
+
+        final double[] real = buffer.estimatePosition(tracked);
+        if (real == null) {
+            return;
+        }
+
+        Blink.drawBox(new keystrokesmod.script.classes.Vec3(real[0], real[1], real[2]));
     }
 
     @EventListener
@@ -150,13 +179,13 @@ public class BackTrack extends Module {
         tracked = null;
     }
 
-    /** Closest real opponent inside engagement range, or null. Bots and teammates are skipped. */
+    /** Closest opponent inside engagement range, or null. Teammates are skipped. */
     private EntityPlayer nearestTarget() {
         EntityPlayer best = null;
         double bestDistance = engageRange.getInput();
 
         for (EntityPlayer player : mc.theWorld.playerEntities) {
-            if (player == mc.thePlayer || player.isDead || AntiBot.isBot(player) || Utils.isTeamMate(player)) {
+            if (player == mc.thePlayer || player.isDead || Utils.isTeamMate(player)) {
                 continue;
             }
 
@@ -170,8 +199,13 @@ public class BackTrack extends Module {
         return best;
     }
 
-    /** Exposed so Freeze and other modules can check whether a target is already being held. */
+    /** Exposed so other modules can check whether a target is already being held. */
     public boolean isHolding() {
         return !buffer.isIdle();
+    }
+
+    /** @return the real position of the tracked target, or null when nothing is tracked. */
+    public double[] realPosition() {
+        return buffer.estimatePosition(tracked);
     }
 }

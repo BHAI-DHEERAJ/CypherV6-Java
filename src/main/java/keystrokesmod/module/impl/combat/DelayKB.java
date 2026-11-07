@@ -26,40 +26,59 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 /**
  * Holds the player's own movement packets back by a fixed number of milliseconds.
  *
- * <p>This is the send-side half of {@code FakeLagBlink}: same idea, but instead of a global
- * "blink everything" toggle it delays only the position stream and it releases on a timer rather
- * than on a key. Holding {@code C03PacketPlayer} back makes the server work from a slightly stale
- * copy of where you are. Your own client keeps moving at full speed, so hits you throw land from
- * where you see yourself, while the server still believes you are a few hundred milliseconds
- * behind. In practice that is what makes knockback arrive late and makes your own reach feel
- * longer.</p>
+ * <p>Holding {@code C03PacketPlayer} makes the server work from a slightly stale copy of where you
+ * are, so knockback and your own reach behave as if you were further forward than the server thinks.
+ * This is the send-side twin of {@code Blink}'s fake-lag mode, with a timer instead of a key.</p>
  *
- * <p>Deliberately <b>not</b> delayed:</p>
+ * <h3>Why this build needs a rewrite of the packet, not just a delay</h3>
+ *
+ * <p>{@code MixinEntityPlayerSP#onUpdateWalkingPlayer} is an {@code @Overwrite} here, and unlike
+ * vanilla it always sends a {@code C03PacketPlayer} subclass — every tick, even standing still —
+ * and {@code C06} carries position <b>and</b> rotation together. Delaying that verbatim is what
+ * gets flagged: a stale position is one thing, but stale <i>looking</i> is instantly visible to any
+ * combat check, because your rotations arrive in bursts of four or five at once and then nothing.</p>
+ *
+ * <p>So a delayed packet is not replayed as-is. On release:</p>
  * <ul>
- *     <li>{@code C00PacketKeepAlive} and {@code C0FPacketConfirmTransaction} — the server kicks for
- *     a late keep alive, and a transaction that misses its window breaks containers and inventories.</li>
- *     <li>chat, handshake and login packets — nothing to gain, and login must never be delayed.</li>
+ *     <li>the <b>freshest known rotation</b> is stamped onto it (see {@link #latestYaw}), so the
+ *     server receives exactly one rotation per packet and in order;</li>
+ *     <li>if the packet is a plain {@code C03PacketPlayer} that a newer pending packet supersedes,
+ *     it collapses into that newer one, so no stale position resurrects an old location;</li>
+ *     <li>{@code moving} and {@code rotating} flags are preserved so the packet still means the same
+ *     thing to the server.</li>
  * </ul>
  *
- * <p>Every packet carries the wall clock time it was captured, exactly like {@code FakeLagBlink}:
- * the queue drains strictly in order and only a packet older than the setting is let go, so the
- * stream stays in sequence.</p>
+ * <p>Deliberately never delayed: keep-alive and transaction packets (the server disconnects on a
+ * late keep alive and a transaction that misses its window breaks containers), chat, and anything
+ * from login or handshake.</p>
  */
 public class DelayKB extends Module {
     private final SliderSetting delay;
     private final ButtonSetting onlyMoving;
+    private final ButtonSetting rewriteRotation;
+    private final ButtonSetting collapse;
     private final ButtonSetting showHeld;
 
     private final Queue<TimedPacket> queue = new ConcurrentLinkedQueue<>();
+
+    /** Freshest rotation seen, kept current from every outgoing movement packet. */
+    private volatile float latestYaw;
+    private volatile float latestPitch;
+    private volatile boolean hasRotation;
 
     public DelayKB() {
         super("DelayKB", category.combat,
                 "Delays your own movement packets, so the server sees you a few hundred ms behind.");
 
-        this.registerSetting(delay = new SliderSetting("Delay", 200, 50, 1000, 10, "ms"));
+        this.registerSetting(delay = new SliderSetting("Delay", 200, 50, 500, 10, "ms"));
         this.registerSetting(onlyMoving = new ButtonSetting("Only while moving", false,
                 "Hold packets only when you are actually moving, so standing still stays fully synced."));
-        this.registerSetting(showHeld = new ButtonSetting("Show held", true,
+        this.registerSetting(rewriteRotation = new ButtonSetting("Send fresh rotation", true,
+                "Stamp the newest look angles onto released packets instead of the stale ones. This is" +
+                        " what keeps the module from being obvious to combat checks."));
+        this.registerSetting(collapse = new ButtonSetting("Collapse stale moves", true,
+                "Drop released packets that a newer pending packet already supersedes."));
+        this.registerSetting(showHeld = new ButtonSetting("HUD size", true,
                 "Puts the size of the held queue in the HUD entry for this module."));
     }
 
@@ -76,14 +95,15 @@ public class DelayKB extends Module {
     @EventListener
     public void onWorldChange(WorldChangeEvent event) {
         queue.clear();
+        hasRotation = false;
     }
 
     /**
-     * Runs on the netty thread, so it only ever touches the concurrent queue.
+     * Netty thread, so it only touches the concurrent queue and the volatile rotation fields.
      *
-     * <p>Priority is negative so this runs after {@code ExploitFixer} and friends have had their
-     * say; a packet that is already cancelled is not queued, otherwise it would be sent later by
-     * the flush and bypass whatever cancelled it.</p>
+     * <p>Priority -5 so this runs after {@code ExploitFixer} and {@code BadPacketsHandler} have had
+     * their say; a packet that is already cancelled is not queued, otherwise the flush would send
+     * it later and quietly undo whatever cancelled it.</p>
      */
     @EventListener(priority = -5)
     public void onSendPacket(@NotNull SendPacketEvent event) {
@@ -93,7 +113,14 @@ public class DelayKB extends Module {
 
         final Packet<?> packet = event.getPacket();
 
-        if (!shouldDelay(packet)) {
+        if (!(packet instanceof C03PacketPlayer)) {
+            return;
+        }
+
+        final C03PacketPlayer player = (C03PacketPlayer) packet;
+        rememberRotation(player);
+
+        if (onlyMoving.isToggled() && !Utils.isMoving()) {
             return;
         }
 
@@ -101,7 +128,7 @@ public class DelayKB extends Module {
         event.cancel();
     }
 
-    /** Client thread, once per tick, same hook every other queue-based module here uses. */
+    /** Client thread, once per tick, the same hook every other queue-based module here uses. */
     @Override
     public void onUpdate() {
         if (!Utils.nullCheck()) {
@@ -112,49 +139,83 @@ public class DelayKB extends Module {
         final long now = System.currentTimeMillis();
         final long hold = (long) delay.getInput();
 
-        TimedPacket head;
-        while ((head = queue.peek()) != null) {
-            if (now - head.getMillis() < hold) {
+        while (!queue.isEmpty()) {
+            final TimedPacket head = queue.peek();
+
+            if (head == null || now - head.getMillis() < hold) {
                 break;
             }
 
             queue.poll();
-            PacketUtils.sendPacketNoEvent(head.getPacket());
-        }
-    }
 
-    private boolean shouldDelay(Packet<?> packet) {
-        if (packet instanceof C0FPacketConfirmTransaction || packet instanceof C00PacketKeepAlive) {
-            return false;
+            if (collapse.isToggled() && queue.isEmpty() && isPlainMove(head.getPacket())) {
+                // Nothing newer is pending, so this packet is still the current truth and goes out
+                // unchanged rather than being rewritten into a shape it never had.
+                PacketUtils.sendPacketNoEvent(rewrite(head.getPacket()));
+            } else if (collapse.isToggled() && isPlainMove(head.getPacket())) {
+                // A newer movement packet is behind this one; it already carries a fresher position,
+                // so replaying this one would only re-assert an older location.
+                continue;
+            } else {
+                PacketUtils.sendPacketNoEvent(rewrite(head.getPacket()));
+            }
         }
-
-        if (packet instanceof C00Handshake
-                || packet instanceof C00PacketLoginStart
-                || packet instanceof C01PacketEncryptionResponse
-                || packet instanceof C00PacketServerQuery
-                || packet instanceof C01PacketChatMessage) {
-            return false;
-        }
-
-        if (onlyMoving.isToggled() && !Utils.isMoving()) {
-            return false;
-        }
-
-        return isMovement(packet);
     }
 
     /**
-     * Only the position stream is worth holding. Everything else (use item, animation, digging,
-     * inventory) has to go out on time or the server acts on a state the client has already left.
+     * Rebuilds a movement packet with the freshest rotation.
+     *
+     * <p>Only {@code C06PacketPlayerPosLook} and {@code C05PacketPlayerLook} carry rotation; the
+     * others are returned unchanged. The rebuilt packet keeps the original {@code onGround} flag and
+     * the original position, so the only thing that changes is which look angles travel with it.</p>
      */
-    private static boolean isMovement(Packet<?> packet) {
-        return packet instanceof C03PacketPlayer;
+    private Packet<?> rewrite(Packet<?> packet) {
+        if (!rewriteRotation.isToggled() || !hasRotation || !(packet instanceof C03PacketPlayer)) {
+            return packet;
+        }
+
+        final C03PacketPlayer player = (C03PacketPlayer) packet;
+
+        if (player instanceof C03PacketPlayer.C06PacketPlayerPosLook) {
+            final C03PacketPlayer.C06PacketPlayerPosLook posLook = (C03PacketPlayer.C06PacketPlayerPosLook) player;
+            return new C03PacketPlayer.C06PacketPlayerPosLook(
+                    posLook.getPositionX(), posLook.getPositionY(), posLook.getPositionZ(),
+                    latestYaw, latestPitch, posLook.isOnGround());
+        }
+
+        if (player instanceof C03PacketPlayer.C05PacketPlayerLook) {
+            return new C03PacketPlayer.C05PacketPlayerLook(latestYaw, latestPitch, player.isOnGround());
+        }
+
+        return packet;
+    }
+
+    private void rememberRotation(C03PacketPlayer packet) {
+        if (packet instanceof C03PacketPlayer.C06PacketPlayerPosLook) {
+            latestYaw = ((C03PacketPlayer.C06PacketPlayerPosLook) packet).getYaw();
+            latestPitch = ((C03PacketPlayer.C06PacketPlayerPosLook) packet).getPitch();
+            hasRotation = true;
+        } else if (packet instanceof C03PacketPlayer.C05PacketPlayerLook) {
+            latestYaw = ((C03PacketPlayer.C05PacketPlayerLook) packet).getYaw();
+            latestPitch = ((C03PacketPlayer.C05PacketPlayerLook) packet).getPitch();
+            hasRotation = true;
+        }
+    }
+
+    /**
+     * A packet with no position and no rotation, i.e. the bare "still here, onGround" tick.
+     *
+     * <p>These are the ones worth collapsing: they carry no information a newer packet does not,
+     * and sending four of them in a burst after a 200ms hold is the clearest possible signature.</p>
+     */
+    private static boolean isPlainMove(Packet<?> packet) {
+        return packet.getClass() == C03PacketPlayer.class;
     }
 
     private void flush() {
         TimedPacket timed;
         while ((timed = queue.poll()) != null) {
-            PacketUtils.sendPacketNoEvent(timed.getPacket());
+            PacketUtils.sendPacketNoEvent(rewrite(timed.getPacket()));
         }
     }
 }
