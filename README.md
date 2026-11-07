@@ -7,7 +7,7 @@ client attaches through Forge's mixin system — no launcher patching, no separa
 
 - **Target**: Minecraft 1.8.9 / Forge `11.15.1.2318-1.8.9`
 - **Language**: Java 8 (see [JDK 8 is mandatory](#jdk-8-is-mandatory))
-- **Modules**: 88 registered across 7 categories (combat, render, movement, player, world, minigames, trash)
+- **Modules**: 94 registered across 8 categories (combat, render, movement, player, world, minigames, legit, trash)
 - **Arch**: mixin-injected event bus + reflective utility layer + runtime script engine
 
 ---
@@ -905,18 +905,18 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 ## Module list
 
-**88 modules across 7 categories.** The old `legit` bucket (27 modules) was sorted into the real
+**94 modules across 8 categories.** The old `legit` bucket (27 modules) was sorted into the real
 categories below; every other pre-existing module now sits in `trash`. Nothing was deleted — the
 search box in the click GUI still finds everything. Four modules are enabled on startup:
 `AntiBot`, `Command chat`, `ClientTheme`, `Optimize` (all in `trash`).
 
-**combat (9)** — AuraLB, BlockPvP, BowAim, MurderMysteryV2, RightSpamLB, TriggerBot, VelocityLB,
-VelocityNew, WTap
+**combat (11)** — BackTrack, BlockPvP, BowAim, DelayKB, Freeze, MurderMysteryV2, RightSpamLB,
+TriggerBot, VelocityLB, VelocityNew, WTap
 
-**render (10)** — EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, ItemESP, ItemPhysics,
-ModuleNotification, NametagsLB, TracersLB
+**render (12)** — EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info, ItemESP,
+ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
 
-**movement (2)** — SafewalkLB, ToggleSprint
+**movement (3)** — BHop, SafewalkLB, ToggleSprint
 
 **player (1)** — AutoMine
 
@@ -947,6 +947,32 @@ they have not been maintained against the current API.
 ---
 
 ## Notable modules
+
+### Packet-hold modules
+
+`DelayKB`, `BackTrack`, `Freeze` and the existing `Blink` fake-lag mode all sit on one idea: buffer
+packets, replay them in order, never drop or rewrite one. `DelayKB` delays the player's own
+`C03PacketPlayer` stream, `BackTrack` and `Freeze` hold an opponent's inbound position packets. All
+three keep-alive and transaction packets are exempt, because the server disconnects on a late keep
+alive and a transaction that misses its window breaks containers. The buffer refuses rather than
+drops once it is full, so a full queue degrades to "not lagging" instead of a permanent desync.
+
+### Visual-only modules
+
+`SlowSwing` and `BHop` change nothing that leaves the client. `SlowSwing` stretches
+`getArmSwingAnimationEnd()` through the `SwingAnimationEvent` hook, which is read by the first-person
+renderer and by nothing else; the `C0APacketAnimation` sent to the server is untouched, so attack
+rate is unchanged. `BHop` translates and rolls the model in `RenderPlayerEvent.Pre`, filtered to
+`mc.thePlayer`, so motion, position and packets are all identical to vanilla.
+
+### Info
+
+`Info` reports the registry name of whatever the crosshair is on: blocks via
+`Block.blockRegistry.getNameForObject` (`minecraft:diamond_ore`), dropped items via
+`Item.getRegistryName()`, and entities via `EntityList.getEntityString` (`minecraft:Creeper` —
+1.8 has no registry ids for entities, the class-string mapping is the id). The crosshair ray is cast
+by the module rather than read from `mc.objectMouseOver`, so it keeps working with reach or rotation
+modules active.
 
 ### `MurderMysteryV2`
 

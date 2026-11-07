@@ -28,6 +28,9 @@ public class ModuleManager {
     public static NoSlow noSlow;
     public static KillAura killAura;
     public static AuraLB auraLB;
+    public static DelayKB delayKB;
+    public static BackTrack backTrack;
+    public static Freeze freeze;
     public static TriggerBot triggerBot;
     public static BedDefenderLB bedDefenderLB;
     public static BlockPvP blockPvP;
@@ -80,6 +83,9 @@ public class ModuleManager {
     public static BedWars bedwars;
     public static BedESP bedESP;
     public static ItemPhysics itemPhysics;
+    public static SlowSwing slowSwing;
+    public static Info info;
+    public static BHop bHop;
     public static AutoParkour autoParkour;
 
     static List<Module> modules = new ArrayList<>();
@@ -113,6 +119,7 @@ public class ModuleManager {
         // movement
         this.addModule(autoParkour = new AutoParkour());
         this.addModule(invMove = new InvMove());
+        this.addModule(bHop = new BHop());
         this.addModule(fly = new Fly());
         this.addModule(keepSprint = new KeepSprint());
         this.addModule(longJump = new LongJump());
@@ -173,6 +180,9 @@ this.addModule(auraLB = new AuraLB());
         this.addModule(new VelocityLB());
         this.addModule(new VelocityNew());
         this.addModule(new WTap());
+        this.addModule(delayKB = new DelayKB());
+        this.addModule(backTrack = new BackTrack());
+        this.addModule(freeze = new Freeze());
                 this.addModule(murderMystery = new MurderMystery());
         this.addModule(new FreecamLB());
                 this.addModule(new SafewalkLB());
@@ -187,6 +197,8 @@ this.addModule(new CoverWall());
         this.addModule(toggleSprint = new ToggleSprint());
         this.addModule(itemPhysics = new ItemPhysics());
         this.addModule(moduleNotification = new ModuleNotification());
+        this.addModule(slowSwing = new SlowSwing());
+        this.addModule(info = new Info());
 
         // exploit
         this.addModule(disabler = new Disabler());
