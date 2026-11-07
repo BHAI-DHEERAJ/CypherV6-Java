@@ -135,6 +135,9 @@ public class ModuleManager {
         this.addModule(rotationHandler = new RotationHandler());
         this.addModule(slotHandler = new SlotHandler());
         this.addModule(hudChat = new HudChat());
+        // On by default: the point of the module is to replace the vanilla log, which leaves the
+        // reply unusable if it starts off and nobody finds it.
+        hudChat.enable();
         this.addModule(chatAI = new ChatAI());
 
         // player
