@@ -7,6 +7,7 @@ import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
 import keystrokesmod.module.impl.client.Gui;
 import keystrokesmod.module.setting.Setting;
+import keystrokesmod.utility.render.Glass;
 import keystrokesmod.utility.render.RenderUtils;
 import keystrokesmod.utility.profile.ProfileManagerModule;
 import keystrokesmod.utility.profile.ProfileModule;
@@ -103,32 +104,50 @@ public class ModuleComponent implements IComponent {
     }
 
     public void render() {
+        final float x = this.categoryComponent.getX();
+        final float y = this.categoryComponent.getY() + o;
+        final float w = this.categoryComponent.gw();
+        final float rowHeight = 16f;
+        final float radius = Glass.radius(Glass.RADIUS_ROW);
+
+        // Row states, in priority order: hover wash, then an accent tint when enabled. Both come
+        // from the design system, so the row no longer has four hardcoded colour pairs that only
+        // applied when the clientTheme setting happened to be on.
         if (hovering) {
-            if (ModuleManager.clientTheme.test.isToggled()) {
-                RenderUtils.drawRoundedRectangle(this.categoryComponent.getX(), this.categoryComponent.getY() + o, this.categoryComponent.getX() + this.categoryComponent.gw(), this.categoryComponent.getY() + 16 + this.o, 5, mod.isEnabled() ? Component.NEW_TOGGLE_HOVER_COLOR : Component.NEW_HOVER_COLOR);
-            } else {
-                RenderUtils.drawRoundedRectangle(this.categoryComponent.getX(), this.categoryComponent.getY() + o, this.categoryComponent.getX() + this.categoryComponent.gw(), this.categoryComponent.getY() + 16 + this.o, 8, hoverColor);
-            }
-        } else if (ModuleManager.clientTheme.test.isToggled() && mod.isEnabled()) {
-            RenderUtils.drawRoundedRectangle(this.categoryComponent.getX(), this.categoryComponent.getY() + o, this.categoryComponent.getX() + this.categoryComponent.gw(), this.categoryComponent.getY() + 16 + this.o, 5, Component.NEW_TOGGLE_DEFAULT_COLOR);
+            Glass.surface(x, y, w, rowHeight, radius, Glass.HOVER);
         }
-        v((float) this.categoryComponent.getX(), (float) (this.categoryComponent.getY() + this.o), (float) (this.categoryComponent.getX() + this.categoryComponent.gw()), (float) (this.categoryComponent.getY() + 15 + this.o), this.mod.isEnabled() ? this.c2 : -12829381, this.mod.isEnabled() ? this.c2 : -12302777);
-        int button_rgb = ModuleManager.clientTheme.test.isToggled() ? NEW_DISABLED_COLOR : DISABLED_COLOR;
+
         if (mod.isEnabled()) {
-            button_rgb = ModuleManager.clientTheme.test.isToggled() ? NEW_ENABLED_COLOR : ENABLED_COLOR;
+            final Color accent = new Color(Glass.accentAt(y), true);
+            Glass.surface(x, y, w, rowHeight, radius, Glass.withAlpha(accent, hovering ? 62 : 40));
+            // A short accent bar on the left edge marks the row as on without needing a coloured
+            // background, which keeps the panel readable at high GUI scales.
+            Glass.surface(x, y + 3f, 2f, rowHeight - 6f, 1f, accent);
         }
+
+        // Label colour comes from the design tokens rather than the old per-theme constants: enabled
+        // rows stay bright, disabled rows dim, and both go to full brightness on hover.
+        int button_rgb = Glass.textColor(mod.isEnabled(), hovering);
+
         if (this.mod.script != null && this.mod.script.error) {
             button_rgb = INVALID_COLOR;
         }
-        if (this.mod.moduleCategory() == Module.category.profiles && !(this.mod instanceof ProfileManagerModule) && !((ProfileModule) this.mod).saved && Client.currentProfile.getModule() == this.mod) {
+
+        if (this.mod.moduleCategory() == Module.category.profiles
+                && !(this.mod instanceof ProfileManagerModule)
+                && !((ProfileModule) this.mod).saved
+                && Client.currentProfile.getModule() == this.mod) {
             button_rgb = UNSAVED_COLOR;
         }
+
         GL11.glPushMatrix();
-        if (ModuleManager.clientTheme.test.isToggled()) {
-            getFont().drawString(this.mod.getPrettyName(), (float) (this.categoryComponent.getX() + (double) this.categoryComponent.gw() / 2 - getFont().width(this.mod.getPrettyName()) / 2), (float) (this.categoryComponent.getY() + this.o + 4), button_rgb);
-        } else {
-            getFont().drawStringWithShadow(this.mod.getPrettyName(), (float) (this.categoryComponent.getX() + (double) this.categoryComponent.gw() / 2 - getFont().width(this.mod.getPrettyName()) / 2), (float) (this.categoryComponent.getY() + this.o + 4), button_rgb);
-        }
+        // Single centred path for the label. The old code had two identical draws that differed only
+        // in whether a shadow was applied, which is what made the two themes drift apart.
+        getFont().drawStringWithShadow(this.mod.getPrettyName(),
+                (float) (this.categoryComponent.getX() + (double) this.categoryComponent.gw() / 2
+                        - getFont().width(this.mod.getPrettyName()) / 2),
+                (float) (this.categoryComponent.getY() + this.o + 4),
+                button_rgb);
         GL11.glPopMatrix();
         if (this.po && !this.settings.isEmpty()) {
             for (Component c : this.settings) {

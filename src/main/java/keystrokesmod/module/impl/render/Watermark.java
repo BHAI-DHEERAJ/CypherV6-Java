@@ -12,6 +12,7 @@ import keystrokesmod.utility.font.IFont;
 import keystrokesmod.utility.interact.moveable.Moveable;
 import keystrokesmod.utility.interact.moveable.MoveableManager;
 import keystrokesmod.utility.render.RenderUtils;
+import keystrokesmod.utility.render.Glass;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiChat;
@@ -155,14 +156,14 @@ public class Watermark extends Module implements Moveable {
         int totalWidth = padding * 2 + totalTextWidth + dividersWidth + spacingWidth;
         int height = (int) (font.height() + (padding * 2));
 
-        int backgroundColor = new Color(20, 20, 20, 180).getRGB();
+        // Shared panel token so the watermark reads as part of the same UI as the HUD rows.
         RenderUtils.drawRoundedRectangle(posX, posY, posX + totalWidth, posY + height,
-                height / 2f, backgroundColor);
+                height / 2f, Glass.PANEL_GLASS.getRGB());
 
         int textY = posY + padding + (font == FontManager.getMinecraft() ? 1 : 0);
         int currentX = posX + padding;
 
-        int dividerColor = new Color(255, 255, 255, 80).getRGB();
+        int dividerColor = Glass.LINE.getRGB();
 
         for (int i = 0; i < 3; i++) {
             font.drawString(segments[i], currentX, textY, Color.WHITE.getRGB(), shadow.isToggled());

@@ -5,11 +5,14 @@ import keystrokesmod.clickgui.ClickGui;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
+import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Theme;
 import keystrokesmod.utility.Utils;
 
 public class Gui extends Module {
     public static ButtonSetting removePlayerModel, resetPosition, translucentBackground, removeWatermark, rainBowOutlines, toolTip, autoArrange;
+    public static ButtonSetting glass, shadows, animations;
+    public static SliderSetting cornerRadius;
     public static ModeSetting font;
     public static ModeSetting theme;
 
@@ -21,6 +24,16 @@ public class Gui extends Module {
         this.registerSetting(translucentBackground = new ButtonSetting("Translucent background", true));
         this.registerSetting(autoArrange = new ButtonSetting("Auto arrange", true));
         this.registerSetting(toolTip = new ButtonSetting("Tool tip", true));
+
+        // Design tokens for the whole client. Glass blurs what is behind a panel; shadows lift it
+        // off the world; the radius is the one knob that changes how "curved" everything reads.
+        this.registerSetting(glass = new ButtonSetting("Glass", true,
+                "Blur whatever is behind a panel. Off gives flat opaque cards, which costs less FPS."));
+        this.registerSetting(shadows = new ButtonSetting("Shadows", true,
+                "Draw a soft drop shadow under panels."));
+        this.registerSetting(animations = new ButtonSetting("Animations", true,
+                "Animate hovers, expansion and progress fills instead of snapping."));
+        this.registerSetting(cornerRadius = new SliderSetting("Corner radius", 10, 4, 20, 1, "px"));
         this.registerSetting(resetPosition = new ButtonSetting("Reset position", ClickGui::resetPosition));
         this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Product Sans", "Tenacity"}, 0));
         this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0));

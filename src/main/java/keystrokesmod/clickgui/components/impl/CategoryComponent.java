@@ -1,6 +1,7 @@
 package keystrokesmod.clickgui.components.impl;
 
 import keystrokesmod.Client;
+import keystrokesmod.clickgui.ClickGui;
 import keystrokesmod.clickgui.components.IComponent;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
@@ -183,29 +184,30 @@ public class CategoryComponent {
 
         GL11.glPushMatrix();
         GL11.glEnable(GL11.GL_SCISSOR_TEST);
-        if (ModuleManager.clientTheme.test.isToggled()) {
-            RenderUtils.scissor(0, this.y - 2, this.x + this.width + 4, extra - this.y + 4);
-            RenderUtils.drawRoundedRectangle(this.x - 2, this.y, this.x + this.width + 2, extra, 5,
-                    Gui.translucentBackground.isToggled() ? TRANSLUCENT_NEW_BACKGROUND : NEW_BACKGROUND);
-            renderer.drawString(this.n4m ? this.pvp : this.categoryName.name(), (float) (this.x + 2), (float) (this.y + 4), NEW_CATEGORY_NAME_COLOR, false);
-        } else {
-            RenderUtils.scissor(0, this.y - 2, this.x + this.width + 4, extra - this.y + 4);
-            RenderUtils.drawRoundedGradientOutlinedRectangle(
-                    this.x - 2, this.y, this.x + this.width + 2, extra, 9,
-                    Gui.translucentBackground.isToggled() ? translucentBackground : background,
-                    ((categoryOpened || hovering) && Gui.rainBowOutlines.isToggled()) ? RenderUtils.setAlpha(Utils.getChroma(2, 0), 0.5) : regularOutline,
-                    ((categoryOpened || hovering) && Gui.rainBowOutlines.isToggled()) ? RenderUtils.setAlpha(Utils.getChroma(2, 700), 0.5) : regularOutline2
-            );
-            renderer.drawString(this.n4m ? this.pvp : this.categoryName.name(), (float) (this.x + 2), (float) (this.y + 4), categoryNameColor, false);
+        RenderUtils.scissor(0, this.y - 2, this.x + this.width + 4, extra - this.y + 4);
+
+        // One card for every category, from the shared design system. The accent outline is what
+        // replaces the old rainbow/solid if-else: it is on when the panel is open or hovered, and
+        // the gradient comes from the user's theme rather than a hardcoded pair of colours.
+        final float panelRadius = Glass.panelRadius();
+        final boolean accent = (categoryOpened || hovering) && Gui.rainBowOutlines.isToggled();
+        Glass.card(this.x - 2, this.y, this.width + 4, extra - this.y, panelRadius, accent);
+
+        // Header: name on the left, a chevron on the right, both vertically centred in the header
+        // strip so the title sits on the same baseline whatever font the user picked.
+        final float headerTextY = this.y + (this.buttonHeight - ClickGui.getFont().height()) / 2f + 1f;
+        ClickGui.getFont().drawString(this.n4m ? this.pvp : this.categoryName.name(),
+                this.x + 5, headerTextY,
+                accent ? Glass.accentInt(this.y) : Glass.TEXT.getRGB(), false);
+
+        if (!this.n4m) {
+            final String chevron = this.categoryOpened ? "-" : "+";
+            ClickGui.getFont().drawString(chevron,
+                    this.x + this.width - ClickGui.getFont().width(chevron) - 3, headerTextY,
+                    this.categoryOpened ? Glass.TEXT_DIM.getRGB() : Glass.accentInt(this.y + 120), false);
         }
 
         if (!this.n4m) {
-            GL11.glPushMatrix();
-            if (!ModuleManager.clientTheme.test.isToggled()) {
-                renderer.drawString(this.categoryOpened ? "-" : "+", (float) (this.x + 80), (float) ((double) this.y + 4.5D), this.categoryOpened ? categoryCloseColor : categoryOpenColor, false);
-            }
-            GL11.glPopMatrix();
-
             if (this.categoryOpened && !this.modules.isEmpty()) {
                 for (ModuleComponent module : this.modules) {
                     module.render();
