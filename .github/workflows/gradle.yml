@@ -57,7 +57,7 @@ jobs:
       run: ./gradlew build --stacktrace 2>&1 | tee build-output.log
 
     - name: Publish build log on failure
-      if: steps.gradlebuild.outcome == 'failure'
+      if: always()
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
@@ -67,8 +67,12 @@ jobs:
           java -version 2>&1 || true
           echo "== build.gradle changed? =="
           git log --oneline -3
+          echo "== build/libs =="
+          ls -la build/libs 2>&1 || echo "(no build/libs)"
+          echo "== jars anywhere in build =="
+          find build -name "*.jar" -printf "%p %s bytes\n" 2>&1 || true
           echo "== log tail =="
-          tail -n 400 build-output.log || true
+          tail -n 500 build-output.log || true
         } > ci-build.log
         EXISTING=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-build.log?ref=$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
         ARGS=""
