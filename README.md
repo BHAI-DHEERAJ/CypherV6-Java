@@ -738,6 +738,32 @@ searge` lets the refmap translate it at build time.
 
 `ClickGui extends GuiScreen`. Thirteen files under `clickgui/`.
 
+### Design system
+
+Every surface — category panels, module rows, sliders, toggle pills, HUD rows, the watermark —
+draws through `utility/render/Glass`. It is the single place radii, fills and accent colour are
+decided, and the reason the UI reads as one client rather than several stitched together.
+
+- **Tokens** — `PANEL_GLASS` / `PANEL_SOLID`, `INSET`, `HOVER`, `LINE`, `TEXT`, `TEXT_DIM`, plus
+  `RADIUS_PANEL` / `RADIUS_ROW` / `RADIUS_PILL`. Colours are deliberately low-contrast so the accent
+  (always the user's theme gradient via `Theme.getGradient`) carries the identity.
+- **`Glass.card`** — shadow, optional blur, translucent fill, hairline edge, optional accent outline.
+- **`Glass.surface` / `progress` / `pill` / `line`** — nested surfaces, slider fills, toggles.
+- **Glass** reuses the existing `GaussianBlur` stencil path per panel, exactly as `MixinGuiButton`
+  and `CypherNewTargetHUD` already did, and falls back to an opaque card when the blur shader is
+  unavailable. Nothing is lost on a GPU that cannot compile it.
+- **Radii scale with the GUI scale factor** (`Glass.radius`), because a 10px radius at scale 2 is a
+  5px radius to the eye and reads as nearly square.
+
+Four settings on the `Gui` module tune it rather than hardcoding the look: `Glass`, `Shadows`,
+`Animations` and `Corner radius`.
+
+The old per-component constants (`translucentBackground`, `regularOutline`, `NEW_TOGGLE_HOVER_COLOR`
+and friends) and the `clientTheme` if/else branches that consumed them are gone from the drawing
+path; a component that still references them is drawing outside the design system and should be
+converted.
+
+
 ### Component tree
 
 - `IComponent` — interface, all methods defaulted except `getParent()`
