@@ -56,31 +56,19 @@ jobs:
       continue-on-error: true
       run: ./gradlew build --stacktrace 2>&1 | tee build-output.log
 
-    - name: Publish build log on failure
+    # Temporary diagnostic: step logs and artifacts are served from hosts that are not reachable
+    # from the environment driving this change, but check-run annotations are. Emit the facts there.
+    - name: Annotate build result
       if: always()
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
-        {
-          echo "== gradle exit: failure =="
-          echo "== java -version =="
-          java -version 2>&1 || true
-          echo "== build.gradle changed? =="
-          git log --oneline -3
-          echo "== build/libs =="
-          ls -la build/libs 2>&1 || echo "(no build/libs)"
-          echo "== jars anywhere in build =="
-          find build -name "*.jar" -printf "%p %s bytes\n" 2>&1 || true
-          echo "== log tail =="
-          tail -n 500 build-output.log || true
-        } > ci-build.log
-        EXISTING=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-build.log?ref=$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
-        ARGS=""
-        if [ -n "$EXISTING" ]; then ARGS="-f sha=$EXISTING"; fi
-        gh api --method PUT "/repos/$GITHUB_REPOSITORY/contents/ci-build.log" \
-          -f message="ci: build log for $GITHUB_SHA" \
-          -f content="$(base64 -w0 ci-build.log)" \
-          -f branch="$GITHUB_REF_NAME" $ARGS > /dev/null
+        OUTCOME="${{ steps.gradlebuild.outcome }}"
+        JARS="$(ls build/libs 2>/dev/null | tr '\n' ',' || true)"
+        if [ -f build-output.log ]; then
+          ERRS="$(grep -iE 'error:|FAILURE:|Could not resolve|> Task .* FAILED|What went wrong' build-output.log | head -6 | tr '\n' '|' | cut -c1-700)"
+        else
+          ERRS="(no build-output.log)"
+        fi
+        echo "::warning title=gradle-diagnostic::outcome=$OUTCOME jars=[$JARS] errors=[$ERRS]"
 
     - name: Fail the job if the build failed
       if: steps.gradlebuild.outcome == 'failure'
