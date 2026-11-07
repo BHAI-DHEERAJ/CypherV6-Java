@@ -33,7 +33,6 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
     private final ModeSetting font;
     private final ButtonSetting animation;
     private final ButtonSetting blur;
-    private final ButtonSetting glassPanel;
     private final ButtonSetting background;
     private final ButtonSetting curved;
     private final ButtonSetting shadow;
