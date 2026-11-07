@@ -71,6 +71,7 @@ public class ModuleManager {
     public static Language language;
     public static ClientTheme clientTheme;
     public static ViaVersionFix viaVersionFix;
+    public static HudChat hudChat;
     public static ChatAI chatAI;
     public static ModuleNotification moduleNotification;
     public static Optimize optimize;
@@ -133,6 +134,7 @@ public class ModuleManager {
         this.addModule(recordClick = new RecordClick());
         this.addModule(rotationHandler = new RotationHandler());
         this.addModule(slotHandler = new SlotHandler());
+        this.addModule(hudChat = new HudChat());
         this.addModule(chatAI = new ChatAI());
 
         // player

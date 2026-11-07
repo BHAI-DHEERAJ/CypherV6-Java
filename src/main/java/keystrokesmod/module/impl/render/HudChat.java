@@ -1,0 +1,258 @@
+package keystrokesmod.module.impl.render;
+
+import keystrokesmod.module.Module;
+import keystrokesmod.module.setting.impl.ButtonSetting;
+import keystrokesmod.module.setting.impl.ModeSetting;
+import keystrokesmod.module.setting.impl.SliderSetting;
+import keystrokesmod.utility.font.FontManager;
+import keystrokesmod.utility.font.IFont;
+import keystrokesmod.utility.render.Glass;
+import keystrokesmod.utility.render.RRectUtils;
+import keystrokesmod.eventbus.annotations.EventListener;
+import keystrokesmod.event.render.Render2DEvent;
+import net.minecraft.client.gui.ChatLine;
+import net.minecraft.client.gui.GuiNewChat;
+import net.minecraft.util.MathHelper;
+
+import org.jetbrains.annotations.NotNull;
+
+import java.awt.*;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.Deque;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentLinkedDeque;
+
+/**
+ * Replaces the vanilla HUD chat with a glass transcript.
+ *
+ * <p>The vanilla log is drawn by {@code GuiIngame#renderGameOverlay} before this class runs, so the
+ * panel is painted over it and sized to cover it — the old text must never peek out from behind the
+ * glass. The transcript is not scraped off the screen, it is rebuilt from {@code GuiNewChat}'s own
+ * backing list, so wrapping and colour codes are exactly what the server sent.</p>
+ *
+ * <p>Arrival times are stamped here rather than read from {@code ChatLine}: the vanilla counter is a
+ * tick counter, and using it for the fade would tie how long a line lingers to the tick rate.</p>
+ */
+public class HudChat extends Module {
+    private final ModeSetting style;
+    private final SliderSetting xOffset;
+    private final SliderSetting yOffset;
+    private final SliderSetting widthSetting;
+    private final SliderSetting visibleLines;
+    private final SliderSetting fadeTime;
+    private final ButtonSetting shadow;
+    private final ButtonSetting timestamp;
+    private final ButtonSetting hideWhenOpen;
+
+    /** Newest first, so the oldest can be evicted without scanning. */
+    private final Deque<Entry> entries = new ConcurrentLinkedDeque<>();
+
+    /** Highest vanilla message counter already recorded; anything above it is new. */
+    private int lastCounter = Integer.MIN_VALUE;
+
+    private static final class Entry {
+        private final String text;
+        private final long millis;
+
+        private Entry(String text, long millis) {
+            this.text = text;
+            this.millis = millis;
+        }
+    }
+
+    public HudChat() {
+        super("HudChat", category.render);
+
+        this.registerSetting(style = new ModeSetting("Style", new String[]{"Glass", "Minimal", "Flat"}, 0,
+                "Glass blurs the world behind the panel. Minimal keeps the blur but drops the plate." +
+                        " Flat is a plain rounded plate with no blur pass, for low-end machines."));
+        this.registerSetting(xOffset = new SliderSetting("X offset", 4.0, 0.0, 400.0, 1.0, "px"));
+        this.registerSetting(yOffset = new SliderSetting("Y offset", 50.0, 0.0, 500.0, 1.0, "px from bottom"));
+        this.registerSetting(widthSetting = new SliderSetting("Width", 300.0, 120.0, 600.0, 5.0, "px"));
+        this.registerSetting(visibleLines = new SliderSetting("Lines", 10.0, 1.0, 30.0, 1.0));
+        this.registerSetting(fadeTime = new SliderSetting("Fade", 10.0, 0.0, 60.0, 1.0,
+                "seconds, 0 keeps lines on screen"));
+        this.registerSetting(timestamp = new ButtonSetting("Timestamp", false,
+                "Prefixes each line with the local time it arrived."));
+        this.registerSetting(shadow = new ButtonSetting("Text shadow", true));
+        this.registerSetting(hideWhenOpen = new ButtonSetting("Hide when chat is open", false,
+                "Off by default: the open chat screen has no log of its own, so hiding this would leave" +
+                        " a blank screen to type into."));
+    }
+
+    @EventListener
+    public void onRender2D(@NotNull Render2DEvent event) {
+        if (mc.thePlayer == null || mc.theWorld == null || mc.ingameGUI == null) {
+            return;
+        }
+
+        if (hideWhenOpen.isToggled() && mc.currentScreen != null) {
+            return;
+        }
+
+        final GuiNewChat chat = mc.ingameGUI.getChatGUI();
+        if (chat == null) {
+            return;
+        }
+
+        sync(chat.getChatLines());
+
+        final IFont font = FontManager.poppinsMedium16;
+        if (font == null) {
+            return;
+        }
+
+        final long now = System.currentTimeMillis();
+        final long fadeMs = (long) (fadeTime.getInput() * 1000.0);
+        final int maxLines = (int) visibleLines.getInput();
+
+        // Drop lines that have fully faded so memory cannot grow while the module sits enabled.
+        if (fadeMs > 0) {
+            while (!entries.isEmpty() && now - entries.peekLast().millis > fadeMs) {
+                entries.pollLast();
+            }
+        }
+
+        final List<Entry> shown = new ArrayList<>(maxLines);
+        int taken = 0;
+        for (Entry entry : entries) {
+            if (taken++ >= maxLines) {
+                break;
+            }
+            shown.add(entry);
+        }
+
+        if (shown.isEmpty()) {
+            return;
+        }
+
+        final int lineHeight = MathHelper.ceiling_double_int(font.height() + 2.0);
+        final float width = (float) widthSetting.getInput();
+        final float height = maxLines * lineHeight + 10f;
+        final float x = (float) xOffset.getInput();
+        final float y = Glass.scaledHeight() - (float) yOffset.getInput() - height;
+
+        drawPanel(x, y, width, height);
+
+        final String stamp = timestamp.isToggled()
+                ? "§7" + new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(now)) + " §r"
+                : "";
+
+        // Draw bottom-up from the newest entry so the newest line is always the one nearest the
+        // input box, which is where the eye already is.
+        float textY = y + 5f + (maxLines - 1) * lineHeight;
+
+        for (Entry entry : shown) {
+            int alpha = 255;
+            if (fadeMs > 0) {
+                final float t = Glass.clamp(1f - (float) (now - entry.millis) / (float) fadeMs, 0f, 1f);
+                alpha = (int) (255 * t);
+            }
+
+            if (alpha > 4) {
+                final String line = trim(font, stamp + entry.text, width - 10f);
+                font.drawString(line, x + 5f, textY, (alpha << 24) | 0x00ECEEF4, shadow.isToggled());
+            }
+
+            textY -= lineHeight;
+        }
+    }
+
+    private void drawPanel(float x, float y, float width, float height) {
+        final float radius = Glass.radius(Glass.RADIUS_PANEL);
+
+        switch ((int) style.getInput()) {
+            case 1:
+                // Minimal: blur only, the world still shows through.
+                if (Glass.glassEnabled()) {
+                    RRectUtils.drawRound(x, y, width, height, radius, new Color(0, 0, 0, 46));
+                }
+                break;
+
+            case 2:
+                // Flat: opaque enough to read against bright terrain, no blur pass.
+                RRectUtils.drawRound(x, y, width, height, radius, new Color(14, 15, 20, 178));
+                RRectUtils.drawRoundOutline(x, y, width, height, radius, 1.0,
+                        Glass.withAlpha(Color.WHITE, 4), Glass.LINE);
+                break;
+
+            default:
+                Glass.card(x, y, width, height, radius, false);
+                break;
+        }
+    }
+
+    /** Clips with an ellipsis instead of letting a long line run past the panel edge. */
+    private String trim(@NotNull IFont font, String text, float maxWidth) {
+        if (font.width(text) <= maxWidth) {
+            return text;
+        }
+
+        final float ellipsisWidth = (float) font.width("...");
+
+        int end = text.length();
+        while (end > 0 && font.width(text.substring(0, end)) + ellipsisWidth > maxWidth) {
+            end--;
+        }
+
+        return text.substring(0, end) + "...";
+    }
+
+    /**
+     * Copies anything newer than {@link #lastCounter} out of the vanilla list.
+     *
+     * <p>Watching the list size would miss every message once the list is full, because an append
+     * evicts an entry and the size never changes. The per-message counter always increases, so it
+     * catches appends and evictions alike.</p>
+     */
+    private void sync(List<ChatLine> all) {
+        if (all == null || all.isEmpty()) {
+            return;
+        }
+
+        // The counter restarts when the chat is cleared or the world is rejoined. Without this the
+        // filter below would reject every new message forever, because they would all look older
+        // than the high-water mark left over from the previous session.
+        final int newestInList = all.get(0) == null ? 0 : all.get(0).getUpdatedCounter();
+        if (newestInList < lastCounter) {
+            lastCounter = Integer.MIN_VALUE;
+        }
+
+        final long now = System.currentTimeMillis();
+        int highest = lastCounter;
+
+        // The backing list is newest-first, so walk it backwards to record in arrival order.
+        for (int i = all.size() - 1; i >= 0; i--) {
+            final ChatLine line = all.get(i);
+            if (line == null) {
+                continue;
+            }
+
+            final int counter = line.getUpdatedCounter();
+            if (counter <= lastCounter) {
+                continue;
+            }
+
+            if (line.getChatComponent() != null) {
+                final String text = line.getChatComponent().getUnformattedText();
+                if (text != null && !text.trim().isEmpty()) {
+                    entries.addFirst(new Entry(text, now));
+                }
+            }
+
+            highest = Math.max(highest, counter);
+        }
+
+        if (highest != lastCounter) {
+            lastCounter = highest;
+        }
+
+        // Hard cap so a chat-flood cannot pin memory even with fading disabled.
+        while (entries.size() > 200) {
+            entries.pollLast();
+        }
+    }
+}
