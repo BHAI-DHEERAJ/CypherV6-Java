@@ -41,8 +41,12 @@ public class TrajectoriesEngine {
     /** Gravity per tick: arrows fall harder than thrown potions and eggs. */
     private static final double ARROW_GRAVITY = 0.05D;
     private static final double THROWABLE_GRAVITY = 0.03D;
-    /** Steps before the simulation gives up; long enough for a full-charge arrow on flat ground. */
-    private static final int MAX_STEPS = 300;
+    /**
+     * Steps before the simulation gives up. At a full-charge arrow's 3 blocks per tick and 0.99 drag
+     * this is about 60 blocks of flight, which is past any range worth aiming at, and it bounds the
+     * per-frame cost: every step is a block ray trace.
+     */
+    private static final int MAX_STEPS = 200;
 
     /** World-space points relative to the viewer, already offset for rendering. */
     @Getter
@@ -83,8 +87,14 @@ public class TrajectoriesEngine {
         this.applicable = false;
 
         final EntityPlayerSP player = mc.thePlayer;
+        // Checked before the held item, because SlotHandler reads the player's inventory and would
+        // throw on a null player rather than returning null.
+        if (player == null || mc.theWorld == null) {
+            return;
+        }
+
         final ItemStack heldItem = SlotHandler.getHeldItem();
-        if (player == null || mc.theWorld == null || heldItem == null) {
+        if (heldItem == null) {
             return;
         }
 
