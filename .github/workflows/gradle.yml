@@ -14,12 +14,14 @@ on:
       - '**.json'
       - 'gradle**'
       - 'build.gradle'
+      - '.github/workflows/**'
   pull_request:
     paths:
       - '**.java'
       - '**.json'
       - 'gradle**'
       - 'build.gradle'
+      - '.github/workflows/**'
   # Makes it possible to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -50,7 +52,35 @@ jobs:
       uses: gradle/actions/setup-gradle@v3
 
     - name: Execute Gradle build
-      run: ./gradlew build --stacktrace
+      id: gradlebuild
+      continue-on-error: true
+      run: ./gradlew build --stacktrace 2>&1 | tee build-output.log
+
+    - name: Publish build log on failure
+      if: steps.gradlebuild.outcome == 'failure'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        {
+          echo "== gradle exit: failure =="
+          echo "== java -version =="
+          java -version 2>&1 || true
+          echo "== build.gradle changed? =="
+          git log --oneline -3
+          echo "== log tail =="
+          tail -n 400 build-output.log || true
+        } > ci-build.log
+        EXISTING=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-build.log?ref=$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
+        ARGS=""
+        if [ -n "$EXISTING" ]; then ARGS="-f sha=$EXISTING"; fi
+        gh api --method PUT "/repos/$GITHUB_REPOSITORY/contents/ci-build.log" \
+          -f message="ci: build log for $GITHUB_SHA" \
+          -f content="$(base64 -w0 ci-build.log)" \
+          -f branch="$GITHUB_REF_NAME" $ARGS > /dev/null
+
+    - name: Fail the job if the build failed
+      if: steps.gradlebuild.outcome == 'failure'
+      run: exit 1
 
     - name: Send JAR to Discord Webhook
       # 'secrets' is not an allowed context in a step-level if, so the secret check lives in the
