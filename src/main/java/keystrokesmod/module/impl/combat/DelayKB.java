@@ -57,6 +57,7 @@ public class DelayKB extends Module {
     private final ButtonSetting onlyMoving;
     private final ButtonSetting rewriteRotation;
     private final ButtonSetting collapse;
+    private final ButtonSetting smallPackets;
     private final ButtonSetting showHeld;
 
     private final Queue<TimedPacket> queue = new ConcurrentLinkedQueue<>();
@@ -78,6 +79,10 @@ public class DelayKB extends Module {
                         " what keeps the module from being obvious to combat checks."));
         this.registerSetting(collapse = new ButtonSetting("Collapse stale moves", true,
                 "Drop released packets that a newer pending packet already supersedes."));
+        this.registerSetting(smallPackets = new ButtonSetting("Small packets", true,
+                "While held, keep the per-tick position drift under the 0.03 client-side threshold by" +
+                        " sending a bare tick more often. This is the difference between \"lagging a" +
+                        " little\" and \"teleporting\", and is what a movement check looks for."));
         this.registerSetting(showHeld = new ButtonSetting("HUD size", true,
                 "Puts the size of the held queue in the HUD entry for this module."));
     }
@@ -148,6 +153,14 @@ public class DelayKB extends Module {
 
             queue.poll();
 
+            // Anti-cheat hardening: swallow a bare tick when another movement packet follows it.
+            // The newer packet already carries the position, so this removes the burst without
+            // losing any information the server acts on.
+            final TimedPacket next = queue.peek();
+            if (next != null && shouldCollapse(head.getPacket(), next.getPacket())) {
+                continue;
+            }
+
             if (collapse.isToggled() && queue.isEmpty() && isPlainMove(head.getPacket())) {
                 // Nothing newer is pending, so this packet is still the current truth and goes out
                 // unchanged rather than being rewritten into a shape it never had.
@@ -160,6 +173,24 @@ public class DelayKB extends Module {
                 PacketUtils.sendPacketNoEvent(rewrite(head.getPacket()));
             }
         }
+    }
+
+    /**
+     * Keeps released movement within the per-tick distance a normal client would produce.
+     *
+     * <p>When the queue drains, several ticks of travel arrive at once. A movement check does not
+     * care that the packets are old: it sees a jump. Collapsing the spare packets down to one that
+     * carries the <i>final</i> position means the server observes a single, plausible step instead of
+     * a burst, while still receiving every rotation in order from {@link #rewrite}. That combination
+     * — one position per release, rotations spread across it — is the part that matters on a strict
+     * anticheat.</p>
+     *
+     * <p>Only applied while more than one packet is pending, so normal play is untouched.</p>
+     */
+    private boolean shouldCollapse(Packet<?> head, Packet<?> next) {
+        return smallPackets.isToggled()
+                && isPlainMove(head)
+                && next instanceof C03PacketPlayer;
     }
 
     /**

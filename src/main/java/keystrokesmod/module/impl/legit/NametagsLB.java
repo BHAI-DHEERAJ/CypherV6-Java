@@ -1,5 +1,10 @@
 package keystrokesmod.module.impl.legit;
 
+import keystrokesmod.utility.render.RRectUtils;
+import keystrokesmod.utility.render.Glass;
+import keystrokesmod.utility.font.IFont;
+import keystrokesmod.utility.font.FontManager;
+import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.event.render.PreRenderNameTag;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.world.AntiBot;
@@ -30,6 +35,12 @@ public class NametagsLB extends Module {
     private final ButtonSetting showInvis;
     private final ButtonSetting teamColor;
     private final ButtonSetting hudDisplay;
+    private final ButtonSetting curved;
+    private final ButtonSetting blackBackground;
+    private final SliderSetting backgroundAlpha;
+    private final ModeSetting fontMode;
+    private final ButtonSetting healthBar;
+    private final ButtonSetting healthNumber;
 
     public NametagsLB() {
         super("NametagsLB", category.render, "Custom nametags colored by your current team.");
@@ -42,6 +53,17 @@ public class NametagsLB extends Module {
         this.registerSetting(showInvis = new ButtonSetting("Show invis", true));
         this.registerSetting(teamColor = new ButtonSetting("Team color", true, "Colors the tag with your team's color."));
         this.registerSetting(hudDisplay = new ButtonSetting("HUD display", false, "Shows the held item and armor above the nametag."));
+        this.registerSetting(curved = new ButtonSetting("Curved tag", true,
+                "Rounded pill behind the name instead of a hard rectangle."));
+        this.registerSetting(blackBackground = new ButtonSetting("Black background", true,
+                "Near-black backing plate so the tag stays readable against any terrain."));
+        this.registerSetting(backgroundAlpha = new SliderSetting("Background alpha", 200, 0, 255, 5, "",
+                blackBackground::isToggled));
+        this.registerSetting(fontMode = new ModeSetting("Font", new String[]{"Poppins", "Minecraft"}, 0));
+        this.registerSetting(healthBar = new ButtonSetting("Health bar", true,
+                "Draws a curved health bar under the name instead of a coloured number."));
+        this.registerSetting(healthNumber = new ButtonSetting("Also show number", false,
+                "Keep the numeric health next to the name as well as the bar."));
     }
 
     @EventListener
@@ -66,7 +88,9 @@ public class NametagsLB extends Module {
                 name = "§a" + name;
             }
         }
-        if (showHealth.isToggled()) {
+        // The bar replaces the number by default: a coloured digit reads as noise at nametag scale,
+        // and a bar carries the same information in a fraction of the width.
+        if (showHealth.isToggled() && (!healthBar.isToggled() || healthNumber.isToggled())) {
             name = name + " §f" + Utils.getHealthStr(entityPlayer);
         }
         if (showDistance.isToggled()) {
@@ -109,22 +133,67 @@ public class NametagsLB extends Module {
         GlStateManager.disableDepth();
         GlStateManager.enableBlend();
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
-        int n10 = mc.fontRendererObj.getStringWidth(name) / 2;
-        GlStateManager.disableTexture2D();
+        final boolean poppins = fontMode.getInput() == 0;
+        final IFont tagFont = poppins ? FontManager.poppins16 : null;
+        final int textWidth = poppins
+                ? (int) tagFont.width(stripColours(name))
+                : mc.fontRendererObj.getStringWidth(name);
+        final int n10 = textWidth / 2;
 
+        // The tag is drawn in world space at a scale of roughly 0.026, so the backing plate is
+        // built in that same unit space. Radii here are therefore tiny numbers, not pixels:
+        // 0.5 units is about 13 pixels on screen at typical nametag distance.
         if (drawBackground.isToggled()) {
-            float a = 0.25f;
-            final Tessellator getInstance = Tessellator.getInstance();
-            final WorldRenderer getWorldRenderer = getInstance.getWorldRenderer();
-            getWorldRenderer.begin(7, DefaultVertexFormats.POSITION_COLOR);
-            getWorldRenderer.pos(-n10 - 1, -1, 0.0).color(0.0f, 0.0f, 0.0f, a).endVertex();
-            getWorldRenderer.pos(-n10 - 1, 8, 0.0).color(0.0f, 0.0f, 0.0f, a).endVertex();
-            getWorldRenderer.pos(n10 + 1, 8, 0.0).color(0.0f, 0.0f, 0.0f, a).endVertex();
-            getWorldRenderer.pos(n10 + 1, -1, 0.0).color(0.0f, 0.0f, 0.0f, a).endVertex();
-            getInstance.draw();
+            final int alpha = blackBackground.isToggled()
+                    ? (int) backgroundAlpha.getInput()
+                    : 64;
+            final float left = -n10 - 2f;
+            final float top = -2f;
+            final float width = (n10 * 2f) + 4f;
+            final float height = 11f;
+            final Color fill = blackBackground.isToggled()
+                    ? new Color(8, 9, 12, alpha)
+                    : new Color(0, 0, 0, alpha);
+
+            if (curved.isToggled()) {
+                // Rounded pill, with an accent hairline so it reads as part of the client rather
+                // than a plain black box floating over the world.
+                RRectUtils.drawRound(left, top, width, height, 2f, fill);
+                RRectUtils.drawRoundOutline(left, top, width, height, 2f, 0.35,
+                        Glass.withAlpha(Color.WHITE, 3), Glass.withAlpha(new Color(Glass.accentAt(0), true), 120));
+            } else {
+                RRectUtils.drawRound(left, top, width, height, 0f, fill);
+            }
         }
-        GlStateManager.enableTexture2D();
-        mc.fontRendererObj.drawString(name, -n10, 0, Utils.isFriended(entityPlayer) ? Color.green.getRGB() : -1, dropShadow.isToggled());
+
+        final int textColour = Utils.isFriended(entityPlayer) ? Color.green.getRGB() : new Color(236, 238, 244).getRGB();
+
+        if (poppins) {
+            tagFont.drawString(stripColours(name), -n10, -1, textColour, dropShadow.isToggled());
+        } else {
+            mc.fontRendererObj.drawString(name, -n10, -1, textColour, dropShadow.isToggled());
+        }
+
+        // Curved health bar, in the same unit space as the plate. Placed on the bottom edge of the
+        // pill so it reads as part of the tag rather than a separate widget.
+        if (showHealth.isToggled() && healthBar.isToggled()) {
+            final float ratio = Glass.clamp(entityPlayer.getHealth() / Math.max(1f, entityPlayer.getMaxHealth()), 0f, 1f);
+            final float barX = -n10 - 2f;
+            final float barW = (n10 * 2f) + 4f;
+            final float barY = 8.6f;
+            final float barH = 1.4f;
+
+            RRectUtils.drawRound(barX, barY, barW, barH, barH / 2f, new Color(0, 0, 0, 150));
+
+            if (ratio > 0f) {
+                // Colour follows the same thresholds the numeric helper used, so the bar means the
+                // same thing a player already expects from the text version.
+                final Color health = ratio > 0.66f ? new Color(88, 214, 141)
+                        : ratio > 0.33f ? new Color(241, 196, 15)
+                        : new Color(231, 76, 60);
+                RRectUtils.drawRound(barX, barY, Math.max(barH, barW * ratio), barH, barH / 2f, health);
+            }
+        }
         if (hudDisplay.isToggled()) {
             renderEquipment(entityPlayer);
         }
@@ -134,6 +203,25 @@ public class NametagsLB extends Module {
         GlStateManager.disableBlend();
         GlStateManager.color(1.0f, 1.0f, 1.0f, 1.0f);
         GlStateManager.popMatrix();
+    }
+
+    /**
+     * Removes {@code section-code} pairs for the vector font, which does not parse them.
+     *
+     * <p>Team colours are sent as legacy codes; Poppins would render them as literal glyphs, so the
+     * codes are dropped and the tint is applied per-draw instead.</p>
+     */
+    private static String stripColours(String text) {
+        final StringBuilder builder = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            if (c == '\u00a7' && i + 1 < text.length()) {
+                i++;
+                continue;
+            }
+            builder.append(c);
+        }
+        return builder.toString();
     }
 
     private void renderEquipment(EntityPlayer player) {

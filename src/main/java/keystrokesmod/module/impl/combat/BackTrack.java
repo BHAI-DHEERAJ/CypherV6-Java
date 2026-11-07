@@ -42,6 +42,7 @@ public class BackTrack extends Module {
     private final SliderSetting engageRange;
     private final ButtonSetting onAttackOnly;
     private final ButtonSetting realPosition;
+    private final SliderSetting maxOffset;
     private final ButtonSetting showHeldPackets;
 
     private final EntityPacketDelay buffer = new EntityPacketDelay();
@@ -58,6 +59,7 @@ public class BackTrack extends Module {
                 "Only engage on players you have hit. Off tracks the nearest opponent automatically."));
         this.registerSetting(realPosition = new ButtonSetting("Real position", true,
                 "Draws a box where the target actually is, instead of where they are rendered."));
+        this.registerSetting(maxOffset = new SliderSetting("Max offset", 2.0, 0.5, 6.0, 0.25, "blocks"));
         this.registerSetting(showHeldPackets = new ButtonSetting("HUD size", true,
                 "Shows the number of held packets in the HUD entry for this module."));
     }
@@ -126,6 +128,24 @@ public class BackTrack extends Module {
         }
 
         buffer.release(System.currentTimeMillis());
+
+        // Anti-cheat hardening: a backtrack window is only plausible while the gap between what the
+        // client renders and where the server thinks the entity is stays small. Once the accumulated
+        // rollback passes Max offset, flush and re-engage, so the target never rubber-bands a
+        // distance a movement check would call impossible.
+        if (tracked != null) {
+            final double[] real = buffer.estimatePosition(tracked);
+            if (real != null) {
+                final double dx = real[0] - tracked.posX;
+                final double dy = real[1] - tracked.posY;
+                final double dz = real[2] - tracked.posZ;
+
+                if (dx * dx + dy * dy + dz * dz > maxOffset.getInput() * maxOffset.getInput()) {
+                    buffer.flush();
+                    tracked = null;
+                }
+            }
+        }
 
         if (!onAttackOnly.isToggled() && (tracked == null || tracked.isDead)) {
             final EntityPlayer nearest = nearestTarget();
