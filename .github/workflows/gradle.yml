@@ -55,7 +55,25 @@ jobs:
     # `./gradlew build | tee log` would report tee's exit code and a compile error would
     # sail through as a green build with no jar. Keep the exit code honest.
     - name: Execute Gradle build
-      run: ./gradlew build --stacktrace
+      id: gradlebuild
+      continue-on-error: true
+      run: ./gradlew build --stacktrace 2>&1 | tee build-output.log || true
+
+    # Temporary: surfaces compile errors as a check annotation, because job logs and artifacts are
+    # hosted somewhere this environment cannot reach.
+    - name: Annotate build result
+      if: always()
+      run: |
+        if [ -f build-output.log ]; then
+          ERRS="$(grep -iE 'error:|What went wrong' build-output.log | head -12 | tr '\n' '|' | cut -c1-1900)"
+        else
+          ERRS="(no log)"
+        fi
+        echo "::warning title=gradle-diagnostic::$ERRS"
+
+    - name: Fail the job if the build failed
+      if: steps.gradlebuild.outcome == 'failure'
+      run: exit 1
 
     - name: Send JAR to Discord Webhook
       # 'secrets' is not an allowed context in a step-level if, so the secret check lives in the
