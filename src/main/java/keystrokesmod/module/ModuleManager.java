@@ -83,6 +83,7 @@ public class ModuleManager {
     public static BedWars bedwars;
     public static BedESP bedESP;
     public static ItemPhysics itemPhysics;
+    public static FakeLag fakeLag;
     public static SlowSwing slowSwing;
     public static Info info;
     public static BHop bHop;
@@ -138,6 +139,7 @@ public class ModuleManager {
         this.addModule(blink = new Blink());
         this.addModule(chestStealer = new ChestStealer());
         this.addModule(new Freecam());
+        this.addModule(fakeLag = new FakeLag());
 
         // render
         this.addModule(new ESP());

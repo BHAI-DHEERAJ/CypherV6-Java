@@ -14,7 +14,6 @@ import keystrokesmod.utility.backtrack.EntityPacketDelay;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.network.play.server.S18PacketEntityTeleport;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
@@ -122,17 +121,32 @@ public class Freeze extends Module {
             return;
         }
 
-        // A teleport is the server correcting the entity outright. Holding it would leave the client
-        // rendering a body the server has already moved, and the delta sum is invalid afterwards.
-        if (event.getPacket() instanceof S18PacketEntityTeleport) {
-            buffer.flush();
-            frozen = null;
-            return;
-        }
+        // A teleport is the server correcting the entity outright, and on most anticheats it is the
+        // correction a lagging player produces. Ending the freeze here meant the very first
+        // correction cancelled it, which is why the target kept moving. Hold it like any other
+        // position packet: the queue is replayed in order, so the correction still lands, just at
+        // the end of the window instead of cancelling it. The delta estimate resets itself because
+        // accumulate() treats a teleport as absolute.
 
         if (buffer.hold(event.getPacket())) {
             event.cancel();
         }
+    }
+
+    /**
+     * Safety net on the netty thread.
+     *
+     * <p>{@code onUpdate} only runs while the world is loaded and the player exists, so a freeze
+     * that outlived a disconnect would leave packets permanently queued. This releases whatever has
+     * expired regardless of client state, and costs one comparison when nothing is held.</p>
+     */
+    @EventListener(priority = -6)
+    public void onTickRelease(@NotNull ReceivePacketEvent event) {
+        if (buffer.isIdle()) {
+            return;
+        }
+
+        buffer.release(System.currentTimeMillis());
     }
 
     @Override
