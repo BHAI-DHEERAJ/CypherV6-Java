@@ -50,33 +50,12 @@ jobs:
       uses: gradle/actions/setup-gradle@v3
 
     - name: Execute Gradle build
-      id: gradlebuild
-      continue-on-error: true
-      run: ./gradlew build --stacktrace 2>&1 | tee build-output.log
-
-    # The job log is only served from a results host, so publish the compile errors as a file the
-    # API can read back. Temporary diagnostic; remove once the branch is green.
-    - name: Publish build log on failure
-      if: steps.gradlebuild.outcome == 'failure'
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        if [ -f build-output.log ]; then
-          EXISTING=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
-          ARGS=""
-          if [ -n "$EXISTING" ]; then ARGS="-f sha=$EXISTING"; fi
-          gh api --method PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
-            -f message="ci: build log for $GITHUB_SHA" \
-            -f content="$(base64 -w0 build-output.log)" \
-            -f branch="$GITHUB_REF_NAME" $ARGS > /dev/null
-        fi
-
-    - name: Fail the job if the build failed
-      if: steps.gradlebuild.outcome == 'failure'
-      run: exit 1
+      run: ./gradlew build --stacktrace
 
     - name: Send JAR to Discord Webhook
-      if: github.event_name == 'push' # Only send to Discord on push events
+      # Skip when the webhook is not configured, and never let a notification failure fail the build.
+      if: github.event_name == 'push' && secrets.DISCORD_WEBHOOK_URL != ''
+      continue-on-error: true
       env:
         DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         GITHUB_SHA: ${{ github.sha }}
@@ -102,11 +81,17 @@ jobs:
     - name: Find Correct JAR
       id: findjar
       run: |
-        output="$(find build/libs/ ! -name "*-sources.jar" -type f -printf "%f\n")"
-        echo "::set-output name=jarname::$output"
+        output="$(find build/libs/ ! -name "*-sources.jar" -type f -printf "%f\n" | head -n 1)"
+        if [ -z "$output" ]; then
+          echo "No JAR found in build/libs"
+          exit 1
+        fi
+        echo "jarname=$output" >> "$GITHUB_OUTPUT"
         
     - name: Upload Build Artifacts
+      if: steps.findjar.outcome == 'success'
       uses: actions/upload-artifact@v4
       with:
         name: ${{ steps.findjar.outputs.jarname }}
         path: build/libs/${{ steps.findjar.outputs.jarname }}
+        if-no-files-found: error

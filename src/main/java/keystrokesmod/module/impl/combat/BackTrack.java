@@ -37,7 +37,7 @@ public class BackTrack extends Module {
     private final SliderSetting hold;
     private final SliderSetting engageRange;
     private final ButtonSetting onAttackOnly;
-    private final ButtonSetting visual;
+    private final ButtonSetting showHeldPackets;
 
     private final EntityPacketDelay buffer = new EntityPacketDelay();
 
@@ -51,13 +51,13 @@ public class BackTrack extends Module {
         this.registerSetting(engageRange = new SliderSetting("Range", 6.0, 3.0, 16.0, 0.5, "blocks"));
         this.registerSetting(onAttackOnly = new ButtonSetting("Only after attacking", true,
                 "Only engage on players you have actually hit, rather than anyone in range."));
-        this.registerSetting(visual = new ButtonSetting("HUD size", true,
+        this.registerSetting(showHeldPackets = new ButtonSetting("HUD size", true,
                 "Shows the number of held packets in the HUD entry for this module."));
     }
 
     @Override
     public String getInfo() {
-        return visual.isToggled() ? String.valueOf(buffer.size()) : "";
+        return showHeldPackets.isToggled() ? String.valueOf(buffer.size()) : "";
     }
 
     @EventListener
