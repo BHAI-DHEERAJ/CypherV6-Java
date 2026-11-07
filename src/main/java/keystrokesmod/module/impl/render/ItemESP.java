@@ -6,6 +6,7 @@ import keystrokesmod.module.Module;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ColorSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
+import keystrokesmod.utility.EnchantUtils;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.render.RenderUtils;
 import net.minecraft.client.renderer.RenderGlobal;
@@ -64,6 +65,8 @@ public class ItemESP extends Module {
     private final SliderSetting expand;
     private final SliderSetting range;
     private final ButtonSetting name;
+    private final ButtonSetting enchantNames;
+    private final ButtonSetting compactEnchants;
     private final ButtonSetting shadow;
     private final ButtonSetting trivial;
 
@@ -79,6 +82,14 @@ public class ItemESP extends Module {
         this.registerSetting(range = new SliderSetting("Range", 64.0, 1.0, 256.0, 1.0, "Ignores items further away than this."));
         this.registerSetting(name = new ButtonSetting("Name", false, "Draws the item name above the box."));
         this.registerSetting(shadow = new ButtonSetting("Shadow", true, () -> name.isToggled(), "Drops a shadow behind the name."));
+        this.registerSetting(enchantNames = new ButtonSetting("Enchant names", false,
+                () -> name.isToggled(),
+                "Adds the item's enchantments under its name, e.g. \"Sharpness V\". Uses the item's" +
+                        " own translated names, so it follows the game language."));
+        this.registerSetting(compactEnchants = new ButtonSetting("Compact", true,
+                () -> name.isToggled() && enchantNames.isToggled(),
+                "Shorthand instead of full names (S5 P4) so a heavily enchanted drop stays legible" +
+                        " at a distance. Only the combat-relevant ones are listed."));
         this.registerSetting(trivial = new ButtonSetting("Trivial", false, "Also highlights bones, string, seeds and similar junk."));
     }
 
@@ -194,6 +205,17 @@ public class ItemESP extends Module {
                 ? stack.getDisplayName() + " x" + stack.stackSize
                 : stack.getDisplayName();
 
+        // The enchantments go on their own line under the name: appended to it, a name plus three
+        // enchantments runs far wider than the box it is supposed to label.
+        final String enchants;
+        if (enchantNames.isToggled()) {
+            enchants = compactEnchants.isToggled()
+                    ? EnchantUtils.abbreviate(stack)
+                    : EnchantUtils.format(stack, 3);
+        } else {
+            enchants = "";
+        }
+
         // Keep the RGB from the colour setting, but always draw the text opaque.
         int textColor = 0xFF000000 | (argb & 0xFFFFFF);
 
@@ -213,13 +235,29 @@ public class ItemESP extends Module {
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
         GL11.glEnable(GL11.GL_TEXTURE_2D);
 
+        final float nameY = projected[1] - mc.fontRendererObj.FONT_HEIGHT - 2.0F
+                - (enchants.isEmpty() ? 0 : mc.fontRendererObj.FONT_HEIGHT);
+
         mc.fontRendererObj.drawString(
                 text,
                 projected[0] - mc.fontRendererObj.getStringWidth(text) / 2.0F,
-                projected[1] - mc.fontRendererObj.FONT_HEIGHT - 2.0F,
+                nameY,
                 textColor,
                 shadow.isToggled()
         );
+
+        if (!enchants.isEmpty()) {
+            // Same RGB as the name but at reduced brightness: the enchantments are a detail, and
+            // full-strength text under the name competes with it for the same glance.
+            final int enchantColor = 0xFF000000 | ((argb & 0xFFFFFF) & 0xBFBFBF);
+            mc.fontRendererObj.drawString(
+                    enchants,
+                    projected[0] - mc.fontRendererObj.getStringWidth(enchants) / 2.0F,
+                    nameY + mc.fontRendererObj.FONT_HEIGHT,
+                    enchantColor,
+                    shadow.isToggled()
+            );
+        }
 
         GL11.glMatrixMode(GL11.GL_MODELVIEW);
         GL11.glPopMatrix();

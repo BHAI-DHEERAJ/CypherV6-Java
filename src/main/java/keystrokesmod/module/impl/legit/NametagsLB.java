@@ -10,6 +10,7 @@ import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.world.AntiBot;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
+import keystrokesmod.utility.EnchantUtils;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.render.RenderUtils;
 import net.minecraft.client.renderer.GlStateManager;
@@ -41,6 +42,7 @@ public class NametagsLB extends Module {
     private final ModeSetting fontMode;
     private final ButtonSetting healthBar;
     private final ButtonSetting healthNumber;
+    private final ButtonSetting enchantNames;
 
     public NametagsLB() {
         super("NametagsLB", category.render, "Custom nametags colored by your current team.");
@@ -64,6 +66,9 @@ public class NametagsLB extends Module {
                 "Draws a curved health bar under the name instead of a coloured number."));
         this.registerSetting(healthNumber = new ButtonSetting("Also show number", false,
                 "Keep the numeric health next to the name as well as the bar."));
+        this.registerSetting(enchantNames = new ButtonSetting("Enchant names", false,
+                "Lists the enchantments on the held item under the name, so a Sharpness V sword" +
+                        " reads as one from across the fight."));
     }
 
     @EventListener
@@ -135,10 +140,27 @@ public class NametagsLB extends Module {
         GlStateManager.tryBlendFuncSeparate(770, 771, 1, 0);
         final boolean poppins = fontMode.getInput() == 0;
         final IFont tagFont = poppins ? FontManager.poppins16 : null;
-        final int textWidth = poppins
+
+        // The enchantment line is built before the plate is sized: the plate has to fit whichever
+        // of the two lines is wider, and the name is not always the long one ("Sharpness V,
+        // Fire Aspect II, Knockback I" on an anarchy sword beats most names).
+        final String enchantLine = enchantNames.isToggled()
+                ? EnchantUtils.format(entityPlayer.getHeldItem(), 3)
+                : "";
+
+        int textWidth = poppins
                 ? (int) tagFont.width(stripColours(name))
                 : mc.fontRendererObj.getStringWidth(name);
+
+        if (!enchantLine.isEmpty()) {
+            final int enchantWidth = poppins
+                    ? (int) tagFont.width(enchantLine)
+                    : mc.fontRendererObj.getStringWidth(enchantLine);
+            textWidth = Math.max(textWidth, enchantWidth);
+        }
+
         final int n10 = textWidth / 2;
+        final boolean twoLines = !enchantLine.isEmpty();
 
         // The tag is drawn in world space at a scale of roughly 0.026, so the backing plate is
         // built in that same unit space. Radii here are therefore tiny numbers, not pixels:
@@ -150,7 +172,7 @@ public class NametagsLB extends Module {
             final float left = -n10 - 2f;
             final float top = -2f;
             final float width = (n10 * 2f) + 4f;
-            final float height = 11f;
+            final float height = twoLines ? 20f : 11f;
             final Color fill = blackBackground.isToggled()
                     ? new Color(8, 9, 12, alpha)
                     : new Color(0, 0, 0, alpha);
@@ -174,13 +196,29 @@ public class NametagsLB extends Module {
             mc.fontRendererObj.drawString(name, -n10, -1, textColour, dropShadow.isToggled());
         }
 
+        if (twoLines) {
+            // Dimmer than the name on purpose: the name is identity, the enchantments are detail.
+            // Centred because it is a second line of the same tag, not a separate label.
+            final int enchantColour = new Color(178, 186, 200).getRGB();
+            final int enchantWidth = poppins
+                    ? (int) tagFont.width(enchantLine)
+                    : mc.fontRendererObj.getStringWidth(enchantLine);
+            final float enchantX = -enchantWidth / 2f;
+
+            if (poppins) {
+                tagFont.drawString(enchantLine, enchantX, 8f, enchantColour, dropShadow.isToggled());
+            } else {
+                mc.fontRendererObj.drawString(enchantLine, enchantX, 8f, enchantColour, dropShadow.isToggled());
+            }
+        }
+
         // Curved health bar, in the same unit space as the plate. Placed on the bottom edge of the
         // pill so it reads as part of the tag rather than a separate widget.
         if (showHealth.isToggled() && healthBar.isToggled()) {
             final float ratio = Glass.clamp(entityPlayer.getHealth() / Math.max(1f, entityPlayer.getMaxHealth()), 0f, 1f);
             final float barX = -n10 - 2f;
             final float barW = (n10 * 2f) + 4f;
-            final float barY = 8.6f;
+            final float barY = twoLines ? 17.6f : 8.6f;
             final float barH = 1.4f;
 
             RRectUtils.drawRound(barX, barY, barW, barH, barH / 2f, new Color(0, 0, 0, 150));
