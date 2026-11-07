@@ -70,7 +70,7 @@ public class HUD extends Module implements Moveable {
         super("HUD", Module.category.trash);
         this.registerSetting(new DescriptionSetting("Right click bind to hide modules."));
         this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0));
-        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Product Sans", "Regular", "Tenacity"}, 0));
+        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Product Sans", "Regular", "Tenacity", "Poppins", "Poppins Medium"}, 0));
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new LiteralSubMode("None", this))
                 .add(new LiteralSubMode("Fullbar", this))
@@ -99,6 +99,10 @@ public class HUD extends Module implements Moveable {
                 return FontManager.regular22;
             case 3:
                 return FontManager.tenacity20;
+            case 4:
+                return FontManager.poppins20;
+            case 5:
+                return FontManager.poppinsMedium20;
         }
     }
 

@@ -114,6 +114,10 @@ public class ClickGui extends GuiScreen {
                 return FontManager.productSans20;
             case 2:
                 return FontManager.tenacity20;
+            case 3:
+                return FontManager.poppins20;
+            case 4:
+                return FontManager.poppinsMedium20;
         }
     }
 

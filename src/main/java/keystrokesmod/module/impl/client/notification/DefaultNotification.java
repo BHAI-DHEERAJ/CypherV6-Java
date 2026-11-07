@@ -17,7 +17,7 @@ public class DefaultNotification extends SubMode<Notifications> implements INoti
 
     public DefaultNotification(String name, @NotNull Notifications parent) {
         super(name, parent);
-        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Regular", "Product Sans", "Tenacity"}, 1));
+        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Regular", "Product Sans", "Tenacity", "Poppins"}, 1));
     }
 
     private IFont getFont() {
@@ -31,6 +31,8 @@ public class DefaultNotification extends SubMode<Notifications> implements INoti
                 return FontManager.productSans16;
             case 3:
                 return FontManager.tenacity16;
+            case 4:
+                return FontManager.poppinsMedium16;
         }
     }
 
