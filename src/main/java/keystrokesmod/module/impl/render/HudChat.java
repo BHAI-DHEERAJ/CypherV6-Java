@@ -10,6 +10,7 @@ import keystrokesmod.utility.render.Glass;
 import keystrokesmod.utility.render.RRectUtils;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.event.render.Render2DEvent;
+import keystrokesmod.mixins.impl.gui.GuiNewChatAccessor;
 import net.minecraft.client.gui.ChatLine;
 import net.minecraft.client.gui.GuiNewChat;
 import net.minecraft.util.MathHelper;
@@ -98,7 +99,7 @@ public class HudChat extends Module {
             return;
         }
 
-        sync(chat.getChatLines());
+        sync(((GuiNewChatAccessor) chat).getAllChatLines());
 
         final IFont font = FontManager.poppinsMedium16;
         if (font == null) {

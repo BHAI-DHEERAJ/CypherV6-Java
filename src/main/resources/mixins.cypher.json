@@ -27,6 +27,7 @@
     "gui.MixinGuiContainer",
     "gui.MixinGuiDownloadTerrain",
     "gui.MixinGuiMainMenu",
+    "gui.GuiNewChatAccessor",
     "gui.MixinGuiMultiplayer",
     "gui.MixinGuiScreen",
     "network.C02PacketUseEntityAccessor",
