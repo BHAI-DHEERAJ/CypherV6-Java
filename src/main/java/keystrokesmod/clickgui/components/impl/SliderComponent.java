@@ -50,7 +50,7 @@ public class SliderComponent extends Component {
 
         // Knob, so the current value is visible at a glance and the bar reads as draggable.
         final float knobX = barX + barW * Glass.clamp(progress, 0f, 1f);
-        Glass.surface(knobX - 2f, barY - 1.5f, 4f, barH + 3f, 2f, Glass.TEXT.getRGB());
+        Glass.surface(knobX - 2f, barY - 1.5f, 4f, barH + 3f, 2f, Glass.TEXT);
 
         GL11.glPushMatrix();
         GL11.glScaled(0.5D, 0.5D, 0.5D);

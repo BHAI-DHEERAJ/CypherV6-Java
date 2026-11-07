@@ -195,7 +195,7 @@ public class CategoryComponent {
 
         // Header: name on the left, a chevron on the right, both vertically centred in the header
         // strip so the title sits on the same baseline whatever font the user picked.
-        final float headerTextY = this.y + (this.buttonHeight - ClickGui.getFont().height()) / 2f + 1f;
+        final float headerTextY = (float) (this.y + (this.buttonHeight - ClickGui.getFont().height()) / 2.0 + 1.0);
         ClickGui.getFont().drawString(this.n4m ? this.pvp : this.categoryName.name(),
                 this.x + 5, headerTextY,
                 accent ? Glass.accentInt(this.y) : Glass.TEXT.getRGB(), false);
