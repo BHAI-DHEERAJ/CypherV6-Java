@@ -72,6 +72,7 @@ public class ModuleManager {
     public static ClientTheme clientTheme;
     public static ViaVersionFix viaVersionFix;
     public static HudChat hudChat;
+    public static HudLB hudLB;
     public static ChatAI chatAI;
     public static ModuleNotification moduleNotification;
     public static Optimize optimize;
@@ -164,6 +165,7 @@ public class ModuleManager {
         this.addModule(playerESP = new PlayerESP());
         this.addModule(potions = new Potions());
         this.addModule(targetHUD = new TargetHUD());
+        this.addModule(hudLB = new HudLB());
         this.addModule(new Trajectories());
         this.addModule(watermark = new Watermark());
         this.addModule(new KillMessage());

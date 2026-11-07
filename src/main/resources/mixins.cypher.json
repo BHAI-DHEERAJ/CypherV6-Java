@@ -43,6 +43,7 @@
     "network.S14PacketEntityAccessor",
     "network.S27PacketExplosionAccessor",
     "render.ItemRendererAccessor",
+    "render.MixinGuiIngame",
     "render.MixinEntityRenderer",
     "render.MixinFontRenderer",
     "render.MixinLayerCape",
