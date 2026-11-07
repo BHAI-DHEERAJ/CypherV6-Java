@@ -164,6 +164,7 @@ public class ModuleManager {
         this.addModule(playerESP = new PlayerESP());
         this.addModule(potions = new Potions());
         this.addModule(targetHUD = new TargetHUD());
+        this.addModule(new Trajectories());
         this.addModule(watermark = new Watermark());
         this.addModule(new KillMessage());
         this.addModule(clientTheme = new ClientTheme());
