@@ -164,7 +164,7 @@ public class BackTrack extends Module {
             return;
         }
 
-        Blink.drawBox(new keystrokesmod.script.classes.Vec3(real[0], real[1], real[2]));
+        Blink.drawBox(new net.minecraft.util.Vec3(real[0], real[1], real[2]));
     }
 
     @EventListener
