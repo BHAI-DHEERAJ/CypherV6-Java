@@ -53,8 +53,9 @@ jobs:
       run: ./gradlew build --stacktrace
 
     - name: Send JAR to Discord Webhook
-      # Skip when the webhook is not configured, and never let a notification failure fail the build.
-      if: github.event_name == 'push' && secrets.DISCORD_WEBHOOK_URL != ''
+      # 'secrets' is not an allowed context in a step-level if, so the secret check lives in the
+      # script. continue-on-error keeps a notification outage from failing a green build.
+      if: github.event_name == 'push'
       continue-on-error: true
       env:
         DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -67,6 +68,10 @@ jobs:
         GIT_COMMIT_ID: ${{ github.event.head_commit.id }}
         GIT_COMMIT_COMMENT_COUNT: ${{ github.event.head_commit.comment_count }}
       run: |
+        if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+          echo "DISCORD_WEBHOOK_URL is not configured, skipping notification."
+          exit 0
+        fi
         JAR_PATH=$(find build/libs -name "*.jar" | head -n 1)
         if [ -z "$JAR_PATH" ]; then
           echo "No JAR file found"
