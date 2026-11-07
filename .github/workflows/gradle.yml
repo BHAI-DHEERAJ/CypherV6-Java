@@ -50,8 +50,31 @@ jobs:
       uses: gradle/actions/setup-gradle@v3
 
     - name: Execute Gradle build
-      run: ./gradlew build --stacktrace
-      
+      id: gradlebuild
+      continue-on-error: true
+      run: ./gradlew build --stacktrace 2>&1 | tee build-output.log
+
+    # The job log is only served from a results host, so publish the compile errors as a file the
+    # API can read back. Temporary diagnostic; remove once the branch is green.
+    - name: Publish build log on failure
+      if: steps.gradlebuild.outcome == 'failure'
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        if [ -f build-output.log ]; then
+          EXISTING=$(gh api "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log?ref=$GITHUB_REF_NAME" --jq .sha 2>/dev/null || true)
+          ARGS=""
+          if [ -n "$EXISTING" ]; then ARGS="-f sha=$EXISTING"; fi
+          gh api --method PUT "/repos/$GITHUB_REPOSITORY/contents/ci-logs/build.log" \
+            -f message="ci: build log for $GITHUB_SHA" \
+            -f content="$(base64 -w0 build-output.log)" \
+            -f branch="$GITHUB_REF_NAME" $ARGS > /dev/null
+        fi
+
+    - name: Fail the job if the build failed
+      if: steps.gradlebuild.outcome == 'failure'
+      run: exit 1
+
     - name: Send JAR to Discord Webhook
       if: github.event_name == 'push' # Only send to Discord on push events
       env:
