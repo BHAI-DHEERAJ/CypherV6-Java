@@ -21,6 +21,7 @@ import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.Vec3;
 import org.jetbrains.annotations.NotNull;
 
@@ -254,11 +255,17 @@ public class Info extends Module {
                 : "block: " + name;
     }
 
+    /**
+     * {@code RegistryNamespaced.getNameForObject} returns a {@link ResourceLocation}, not a String
+     * like {@code Item.getRegistryName()} does. Joining through {@code toString()} is the only thing
+     * available here: ResourceLocation overrides it to {@code domain:path}, which is exactly the name
+     * wanted, and there is no accessor that hands back the joined form directly.
+     */
     private String blockName(BlockPos pos) {
         final IBlockState state = mc.theWorld.getBlockState(pos);
         final Block block = state.getBlock();
-        final String name = Block.blockRegistry.getNameForObject(block);
-        return name == null ? block.getUnlocalizedName() : qualify(name);
+        final ResourceLocation id = Block.blockRegistry.getNameForObject(block);
+        return id == null ? block.getUnlocalizedName() : qualify(id.toString());
     }
 
     private String stackName(ItemStack stack) {
