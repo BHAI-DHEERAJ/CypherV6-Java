@@ -54,9 +54,6 @@ jobs:
     # No pipe into tee here: a pipeline reports the status of its last command, so
     # `./gradlew build | tee log` would report tee's exit code and a compile error would
     # sail through as a green build with no jar. Keep the exit code honest.
-    # No pipe into tee here: a pipeline reports the status of its last command, so
-    # `./gradlew build | tee log` would report tee's exit code and a compile error would
-    # sail through as a green build with no jar. Keep the exit code honest.
     - name: Execute Gradle build
       run: ./gradlew build --stacktrace
 
