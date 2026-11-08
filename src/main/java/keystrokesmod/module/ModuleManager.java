@@ -92,6 +92,7 @@ public class ModuleManager {
     public static Info info;
     public static BHop bHop;
     public static AutoParkour autoParkour;
+    public static Derp derp;
 
     static List<Module> modules = new ArrayList<>();
 
@@ -114,6 +115,9 @@ public class ModuleManager {
         this.addModule(new LBAura());
         this.addModule(rageBot = new RageBot());
         this.addModule(reach = new Reach());
+
+        // render (poses the player model; registered with the other visual modules)
+        this.addModule(derp = new Derp());
 
         // fun
 

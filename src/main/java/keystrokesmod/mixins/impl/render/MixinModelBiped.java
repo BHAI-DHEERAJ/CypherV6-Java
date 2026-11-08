@@ -1,5 +1,6 @@
 package keystrokesmod.mixins.impl.render;
 
+import keystrokesmod.module.ModuleManager;
 import keystrokesmod.utility.RotationUtils;
 import keystrokesmod.utility.Utils;
 import net.minecraft.client.Minecraft;
@@ -34,5 +35,30 @@ public abstract class MixinModelBiped {
                 && p_setRotationAngles_7_.equals(Minecraft.getMinecraft().thePlayer)) {
             this.bipedHead.rotateAngleX = (float) Math.toRadians(RotationUtils.interpolateValue(Utils.getTimer().renderPartialTicks, RotationUtils.prevRenderPitch, RotationUtils.renderPitch));
         }
+    }
+
+    /**
+     * Poses the local player model for the Derp module.
+     *
+     * <p>Placed at {@code RETURN}, i.e. after vanilla has computed the whole walk and swing cycle, so
+     * the poses are the final word on every angle they touch. Injecting at the head instead would let
+     * vanilla's own arm and leg maths overwrite the pose a few lines later, and the result would be a
+     * pose that only survives while standing perfectly still.</p>
+     *
+     * <p>This is a second injection on the same method as the one above rather than an extension of
+     * it, for the mundane reason that the one above fires midway through the method at the
+     * {@code swingProgress} field read, which is not where a final pose belongs.</p>
+     *
+     * <p>The entity is passed through untouched and filtered inside the module: a mixin should not
+     * grow a set of guards that duplicate the ones the module already needs for its settings.</p>
+     */
+    @Inject(method = "setRotationAngles", at = @At("RETURN"))
+    private void cypher$derpPose(float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw,
+                                 float headPitch, float scaleFactor, Entity entity, CallbackInfo ci) {
+        if (ModuleManager.derp == null || !ModuleManager.derp.isEnabled()) {
+            return;
+        }
+
+        ModuleManager.derp.poseModel((ModelBiped) (Object) this, entity, Utils.getTimer().renderPartialTicks);
     }
 }
