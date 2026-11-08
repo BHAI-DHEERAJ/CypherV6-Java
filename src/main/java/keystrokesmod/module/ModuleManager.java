@@ -166,6 +166,7 @@ public class ModuleManager {
         this.addModule(potions = new Potions());
         this.addModule(targetHUD = new TargetHUD());
         this.addModule(hudLB = new HudLB());
+        this.addModule(new Animator());
         this.addModule(new Trajectories());
         this.addModule(watermark = new Watermark());
         this.addModule(new KillMessage());

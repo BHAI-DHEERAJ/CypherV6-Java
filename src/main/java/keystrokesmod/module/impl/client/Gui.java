@@ -36,7 +36,7 @@ public class Gui extends Module {
         this.registerSetting(cornerRadius = new SliderSetting("Corner radius", 10, 4, 20, 1, "px"));
         this.registerSetting(resetPosition = new ButtonSetting("Reset position", ClickGui::resetPosition));
         this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Product Sans", "Tenacity", "Poppins", "Poppins Medium"}, 0));
-        this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0));
+        this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0, "Liquid glass is the default."));
     }
 
     public static int getColor() {

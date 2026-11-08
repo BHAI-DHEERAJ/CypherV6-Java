@@ -84,6 +84,17 @@ public class HudChat extends Module {
                         " a blank screen to type into."));
     }
 
+    /**
+     * Whether vanilla's chat log should stand down this frame.
+     *
+     * <p>True only when this module will actually paint. The mixin cancels vanilla's draw outright,
+     * so answering "yes" while this module is skipping its own draw would leave no chat at all —
+     * which is exactly the case when the module is set to hide while chat is open.</p>
+     */
+    public boolean isRendering() {
+        return !hideWhenOpen.isToggled() || mc.currentScreen == null;
+    }
+
     @EventListener
     public void onRender2D(@NotNull Render2DEvent event) {
         if (mc.thePlayer == null || mc.theWorld == null || mc.ingameGUI == null) {
@@ -132,7 +143,12 @@ public class HudChat extends Module {
 
         final int lineHeight = MathHelper.ceiling_double_int(font.height() + 2.0);
         final float width = (float) widthSetting.getInput();
-        final float height = maxLines * lineHeight + 10f;
+
+        // Vanilla draws its log above the input box regardless of how few lines this panel shows, so
+        // the plate is never shorter than that strip. Without this the vanilla lines peeked out
+        // below the glass whenever "Lines" was set low.
+        final int vanillaLines = 10;
+        final float height = Math.max(maxLines, vanillaLines) * lineHeight + 10f;
         final float x = (float) xOffset.getInput();
         final float y = Glass.scaledHeight() - (float) yOffset.getInput() - height;
 
