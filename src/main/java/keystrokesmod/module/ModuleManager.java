@@ -29,6 +29,7 @@ public class ModuleManager {
     public static KillAura killAura;
     public static AuraLB auraLB;
     public static DelayKB delayKB;
+    public static KnockbackDelay knockbackDelay;
     public static BackTrack backTrack;
     public static Freeze freeze;
     public static TriggerBot triggerBot;
@@ -194,6 +195,7 @@ public class ModuleManager {
         this.addModule(new VelocityNew());
         this.addModule(new WTap());
         this.addModule(delayKB = new DelayKB());
+        this.addModule(knockbackDelay = new KnockbackDelay());
         this.addModule(backTrack = new BackTrack());
         this.addModule(freeze = new Freeze());
         this.addModule(murderMystery = new MurderMystery());
