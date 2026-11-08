@@ -297,9 +297,15 @@ public class HudChat extends Module {
 
         switch ((int) style.getInput()) {
             case 1:
-                // Minimal: blur only, the world still shows through.
+                // Minimal: a hint of a plate, the world still shows through it.
                 if (Glass.glassEnabled()) {
                     RRectUtils.drawRound(x, y, width, height, radius, new Color(0, 0, 0, 46));
+                } else {
+                    // With glass off there is no blur behind the text, and a nearly transparent plate
+                    // over bright terrain is unreadable. Fall back to the same dark fill the other
+                    // surfaces use rather than to nothing, which is what "minimal" would otherwise
+                    // draw once the blur it depended on is gone.
+                    Glass.card(x, y, width, height, radius, false);
                 }
                 break;
 
