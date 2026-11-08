@@ -40,6 +40,15 @@ public final class Glass {
 
     /** Panel fill when glass is available: dark and translucent, so the blur reads through it. */
     public static final Color PANEL_GLASS = new Color(16, 17, 22, 168);
+
+    /**
+     * Panel fill when glass is off.
+     *
+     * <p>Near-opaque rather than merely darker: without a blur behind it a translucent panel just
+     * lets the world through in full contrast, which is both harder to read and cheaper to mistake
+     * for a rendering bug than a solid one.</p>
+     */
+    public static final Color PANEL_SOLID_DARK = new Color(12, 13, 17, 232);
     /** Panel fill with no blur behind it: opaque enough to stay legible over the world. */
     public static final Color PANEL_SOLID = new Color(16, 17, 22, 238);
     /** Nested surface inside a panel, e.g. a slider track. */
@@ -151,7 +160,7 @@ public final class Glass {
             GaussianBlur.endBlur(BLUR_RADIUS, BLUR_COMPRESSION);
         }
 
-        RRectUtils.drawRound(x, y, width, height, radius, glass ? PANEL_GLASS : PANEL_SOLID);
+        RRectUtils.drawRound(x, y, width, height, radius, glass ? PANEL_GLASS : PANEL_SOLID_DARK);
 
         if (accent) {
             final Color a = new Color(accentAt(y), true);

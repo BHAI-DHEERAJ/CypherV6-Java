@@ -48,6 +48,7 @@
     "render.MixinGuiIngame",
     "render.MixinEntityRenderer",
     "render.MixinFontRenderer",
+    "render.MixinItemRenderer",
     "render.MixinLayerCape",
     "render.MixinLocale",
     "render.MixinModelBiped",

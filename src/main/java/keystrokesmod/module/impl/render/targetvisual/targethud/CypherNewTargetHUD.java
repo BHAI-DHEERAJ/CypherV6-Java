@@ -97,7 +97,7 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
             // edge around a rounded plate the way a separate rectangular blur pass did.
             if (background.isToggled()) {
                 Glass.card(minX, minY, maxX - minX, maxY - minY, radius, true);
-            } else if (blur.isToggled() && GaussianBlur.startBlur()) {
+            } else if (blur.isToggled() && Glass.glassEnabled() && GaussianBlur.startBlur()) {
                 RRectUtils.drawRound(minX, minY, maxX - minX, maxY - minY, radius, new Color(0, 0, 0, 255));
                 GaussianBlur.endBlur(Glass.BLUR_RADIUS, Glass.BLUR_COMPRESSION);
             }
@@ -109,7 +109,7 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
                         4, 10, BACKGROUND_COLOR, false);
             }
 
-            if (blur.isToggled()) {
+            if (blur.isToggled() && Glass.glassEnabled()) {
                 if (GaussianBlur.startBlur()) {
                     RenderUtils.drawBloomShadow(
                             minX, minY,

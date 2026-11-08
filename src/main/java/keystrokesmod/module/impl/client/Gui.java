@@ -28,9 +28,11 @@ public class Gui extends Module {
 
         // Design tokens for the whole client. Glass blurs what is behind a panel; shadows lift it
         // off the world; the radius is the one knob that changes how "curved" everything reads.
-        this.registerSetting(glass = new ButtonSetting("Glass", true,
-                "Blur whatever is behind a panel. Off gives flat opaque cards, which costs less FPS."));
-        this.registerSetting(shadows = new ButtonSetting("Shadows", true,
+        this.registerSetting(glass = new ButtonSetting("Glass", false,
+                "Blur whatever is behind a panel. Off gives flat dark cards, which costs no FPS —" +
+                        " the blur is several full-screen passes per panel, and it is the single most" +
+                        " expensive thing the client draws."));
+        this.registerSetting(shadows = new ButtonSetting("Shadows", false,
                 "Draw a soft drop shadow under panels."));
         this.registerSetting(animations = new ButtonSetting("Animations", true,
                 "Animate hovers, expansion and progress fills instead of snapping."));

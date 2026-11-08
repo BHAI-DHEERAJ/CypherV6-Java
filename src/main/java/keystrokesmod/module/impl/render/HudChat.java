@@ -185,11 +185,108 @@ public class HudChat extends Module {
             }
 
             if (alpha > 4) {
-                final String line = trim(font, stamp + entry.text, width - 10f);
-                font.drawString(line, x + 5f, textY, (alpha << 24) | 0x00ECEEF4, shadow.isToggled());
+                drawColoured(font, stamp + entry.text, x + 5f, textY, width - 10f, alpha);
             }
 
             textY -= lineHeight;
+        }
+    }
+
+    /**
+     * Draws a line with its section codes applied, one coloured run at a time.
+     *
+     * <p>The vector font does not parse {@code §}; it draws the character. So the colour is tracked
+     * here as the string is walked and each run is drawn with the colour that was in effect for it.
+     * This also makes the width clipping correct, because the codes are not counted as glyphs.</p>
+     */
+    private void drawColoured(@NotNull IFont font, @NotNull String text, float x, float y,
+                              float maxWidth, int alpha) {
+        int colour = 0xECEEF4;
+        boolean bold = false;
+
+        final StringBuilder run = new StringBuilder();
+        float cursor = x;
+
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+
+            if (c == '§' && i + 1 < text.length()) {
+                // Flush what has been collected under the previous colour first.
+                cursor = flush(font, run, cursor, y, colour, alpha, bold, x + maxWidth);
+
+                final char code = Character.toLowerCase(text.charAt(++i));
+
+                if (code == 'r') {
+                    colour = 0xECEEF4;
+                    bold = false;
+                } else if (code == 'l') {
+                    bold = true;
+                } else {
+                    final int mapped = minecraftColour(code);
+                    if (mapped != -1) {
+                        colour = mapped;
+                        bold = false;
+                    }
+                }
+                continue;
+            }
+
+            run.append(c);
+        }
+
+        flush(font, run, cursor, y, colour, alpha, bold, x + maxWidth);
+    }
+
+    /** Draws and clears the pending run, returning the new cursor position. */
+    private float flush(@NotNull IFont font, @NotNull StringBuilder run, float cursor, float y,
+                        int colour, int alpha, boolean bold, float limit) {
+        if (run.length() == 0) {
+            return cursor;
+        }
+
+        String text = run.toString();
+        run.setLength(0);
+
+        // Clip at the panel edge rather than letting a long coloured line run past it.
+        final float remaining = limit - cursor;
+        if (remaining <= 4f) {
+            return cursor;
+        }
+        if (font.width(text) > remaining) {
+            text = trim(font, text, remaining);
+        }
+
+        final int argb = (alpha << 24) | (colour & 0x00FFFFFF);
+        font.drawString(text, cursor, y, argb, shadow.isToggled());
+
+        // Bold is faked with a one-pixel overdraw: the vector font has no bold variant per colour.
+        if (bold) {
+            font.drawString(text, cursor + 0.6f, y, argb, false);
+        }
+
+        return cursor + (float) font.width(text);
+    }
+
+    /** Standard Minecraft section colours. Returns -1 for a code that is not a colour. */
+    private static int minecraftColour(char code) {
+        switch (code) {
+            case '0': return 0x000000;
+            case '1': return 0x0000AA;
+            case '2': return 0x00AA00;
+            case '3': return 0x00AAAA;
+            case '4': return 0xAA0000;
+            case '5': return 0xAA00AA;
+            case '6': return 0xFFAA00;
+            case '7': return 0xAAAAAA;
+            case '8': return 0x555555;
+            case '9': return 0x5555FF;
+            case 'a': return 0x55FF55;
+            case 'b': return 0x55FFFF;
+            case 'c': return 0xFF5555;
+            case 'd': return 0xFF55FF;
+            case 'e': return 0xFFFF55;
+            case 'f': return 0xFFFFFF;
+            default: return -1;
         }
     }
 
@@ -269,7 +366,10 @@ public class HudChat extends Module {
             }
 
             if (line.getChatComponent() != null) {
-                final String text = line.getChatComponent().getUnformattedText();
+                // Formatted, not unformatted: getUnformattedText() strips every section code, which
+                // is why the custom chat had no colours at all. The codes are carried through and
+                // drawn per-segment below.
+                final String text = line.getChatComponent().getFormattedText();
                 if (text != null && !text.trim().isEmpty()) {
                     entries.addFirst(new Entry(text, now));
                 }

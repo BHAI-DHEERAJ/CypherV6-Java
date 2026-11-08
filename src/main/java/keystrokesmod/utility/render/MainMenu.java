@@ -6,6 +6,7 @@ import keystrokesmod.mixins.impl.gui.GuiScreenAccessor;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.font.FontManager;
 import keystrokesmod.utility.font.impl.FontRenderer;
+import keystrokesmod.utility.render.Glass;
 import keystrokesmod.utility.render.blur.GaussianBlur;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiMainMenu;
@@ -124,7 +125,8 @@ public final class MainMenu {
 
         LOGO_FONT.drawCenteredString(Client.NAME, screen.width / 2.0, screen.height * 0.2 + 20, LOGO_COLOR);
 
-        if (GaussianBlur.startBlur()) {
+        // Gated on the Glass setting, like every other blur in the client.
+        if (Glass.glassEnabled() && GaussianBlur.startBlur()) {
             RenderUtils.drawBloomShadow(
                     buttonStartX - BOX_SPILT + 1, buttonStartY - BOX_SPILT + 1,
                     BUTTON_WIDTH + BOX_SPILT * 2 - 2, BUTTON_HEIGHT * 4 + BUTTON_SPILT * 3 + BOX_SPILT * 2 - 2,

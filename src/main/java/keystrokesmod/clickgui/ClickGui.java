@@ -228,7 +228,13 @@ public class ClickGui extends GuiScreen {
 
         if (ModuleManager.clientTheme.isEnabled() && ModuleManager.clientTheme.clickGui.isToggled()) {
             blur.update(0, 0, width, height);
-            blur.render(0, 0, width, height, 1, 0.1f);
+            // Gated on the Glass setting: this is a full-screen blur pass every frame, and it is
+            // the most expensive thing the ClickGUI does.
+            if (Glass.glassEnabled()) {
+                blur.render(0, 0, width, height, 1, 0.1f);
+            } else {
+                drawRect(0, 0, this.width, this.height, new Color(8, 9, 12, 190).getRGB());
+            }
         } else {
             drawRect(0, 0, this.width, this.height, (int) (this.aR.getValueFloat(0.0F, 0.7F, 2) * 255.0F) << 24);
         }

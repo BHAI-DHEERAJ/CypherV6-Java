@@ -3,6 +3,7 @@ package keystrokesmod.utility.render;
 import keystrokesmod.module.ModuleManager;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.font.FontManager;
+import keystrokesmod.utility.render.Glass;
 import keystrokesmod.utility.render.blur.GaussianBlur;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
@@ -58,7 +59,9 @@ public class FixedGuiButton extends GuiButton {
             rectColor = interpolateColorC(rectColor, ColorUtils.brighter(rectColor, 0.4f));
             RenderUtils.drawBloomShadow((float) (xPosition - 3), (float) (yPosition - 3), (float) (width + 6), (float) (height + 6), 12, new Color(0, 0, 0, 50), false);
             RRectUtils.drawRoundOutline(xPosition, yPosition, width, height, 4, 0.0015f, rectColor, new Color(255, 255, 255, 20));
-            if (blur) {
+            // Gated on the Glass setting: each of these is a blur pass per button, and a menu full of
+            // buttons multiplies it.
+            if (blur && Glass.glassEnabled()) {
                 if (GaussianBlur.startBlur()) {
                     RRectUtils.drawRoundOutline(xPosition, yPosition, width, height, 4, 0.0015f, new Color(0, 0, 0, 5), new Color(0, 0, 0, 5));
                     RRectUtils.drawRoundOutline(xPosition, yPosition, width, height, 4, 0.0015f, new Color(0, 0, 0, 50), new Color(200, 200, 200, 60));
