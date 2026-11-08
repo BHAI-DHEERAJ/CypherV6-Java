@@ -5,6 +5,8 @@ import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.util.MathHelper;
 import org.lwjgl.opengl.GL11;
 
 /**
@@ -26,9 +28,11 @@ import org.lwjgl.opengl.GL11;
  * matches vanilla at one moment of the animation, whereas scaling the input keeps vanilla's curve
  * intact and just changes how far along it the hand travels.</p>
  *
- * <p>No rotation or translation offsets are offered on purpose. Vanilla's swing is a rotation about a
- * pivot; adding an offset on top of it moves the hand out of the screen at the extremes of the
- * animation, and the result reads as a bug rather than a style.</p>
+ * <p>The <b>swing effect</b> setting is the one place a real rotation is added, and it is applied
+ * after vanilla's transform rather than before it. That ordering is the whole trick: the transform
+ * leaves the matrix sitting on the hand's pivot, so rotating there banks the hand in place. Rotating
+ * a step earlier would spin it about the middle of the screen and throw it off the edge, which is why
+ * the client's own animation branches all rotate after calling the transform too.</p>
  */
 public class SwingModel extends Module {
     private final ButtonSetting hideHand;
@@ -36,6 +40,8 @@ public class SwingModel extends Module {
 
     private final SliderSetting swingStrength;
     private final SliderSetting equipStrength;
+    private final ModeSetting swingEffect;
+    private final SliderSetting effectStrength;
     private final ModeSetting smoothing;
     private final ButtonSetting onlyWhenAttacking;
 
@@ -55,6 +61,16 @@ public class SwingModel extends Module {
 
         this.registerSetting(equipStrength = new SliderSetting("Equip strength", 1.0, 0.0, 2.5, 0.05,
                 "Multiplier on the raise animation played when switching to the item."));
+
+        this.registerSetting(swingEffect = new ModeSetting("Swing effect",
+                new String[]{"None", "Tilt", "Spin", "Drop", "Flick"}, 0,
+                "Extra motion layered on the swing once vanilla has positioned the hand: Tilt banks it" +
+                        " sideways, Spin turns it, Drop pushes it down, Flick snaps it on the forward" +
+                        " stroke."));
+
+        this.registerSetting(effectStrength = new SliderSetting("Effect strength", 1.0, 0.0, 2.0, 0.05,
+                "How far the swing effect travels. Only matters when an effect is chosen.",
+                () -> swingEffect.getInput() != 0));
 
         this.registerSetting(smoothing = new ModeSetting("Smoothing", new String[]{"None", "Soft", "Heavy"}, 0,
                 "Applies a curve to the swing progress so it accelerates and settles instead of" +
@@ -87,6 +103,67 @@ public class SwingModel extends Module {
     }
 
     /**
+     * True when anything would actually change the pose.
+     *
+     * <p>Lets the mixin skip the per-frame work entirely while the module is on but every slider is
+     * still at its default, which is the common case for a module that is enabled and then left
+     * alone. The check is three comparisons, against two float multiplies and a GL call.</p>
+     */
+    public boolean affectsPose() {
+        return swingEffect.getInput() != 0
+                || smoothing.getInput() != 0
+                || Math.abs(swingStrength.getInput() - 1.0) > 0.001
+                || Math.abs(equipStrength.getInput() - 1.0) > 0.001;
+    }
+
+    /**
+     * Layers the chosen swing effect on top of the pose vanilla has just built.
+     *
+     * <p>Called immediately after {@code transformFirstPersonItem}, i.e. with the matrix on the hand's
+     * pivot, so these are bankings of the hand rather than movements of it across the screen.</p>
+     *
+     * <p>Driven by the same {@code sin(sqrt(p) * PI)} arc vanilla uses for its own flourish rotations:
+     * zero at the start and end of the swing, peaking in the middle. A linear driver would leave the
+     * hand permanently offset, which looks like a broken pose rather than an animation.</p>
+     */
+    public void applySwingEffect(float swingProgress) {
+        final int mode = (int) swingEffect.getInput();
+        if (mode == 0) {
+            return;
+        }
+
+        final float progress = Utils.limit(swingProgress, 0f, 1f);
+        if (progress <= 0f) {
+            // Not swinging: the hand must sit exactly where vanilla left it.
+            return;
+        }
+
+        final float arc = MathHelper.sin(MathHelper.sqrt_float(progress) * (float) Math.PI);
+        final float amount = (float) effectStrength.getInput() * arc;
+
+        switch (mode) {
+            case 1:
+                // Tilt: roll about the hand, so the blade banks through the stroke.
+                GlStateManager.rotate(amount * 22f, 0f, 0f, 1f);
+                break;
+            case 2:
+                // Spin: yaw through the swing, the classic exaggerated client flourish.
+                GlStateManager.rotate(amount * 70f, 0f, 1f, 0f);
+                break;
+            case 3:
+                // Drop: pushes the hand down and back on the stroke instead of rotating it.
+                GlStateManager.translate(0f, amount * -0.12f, amount * -0.04f);
+                break;
+            case 4:
+                // Flick: pitch about the wrist, a short snap rather than a full rotation.
+                GlStateManager.rotate(amount * 25f, 1f, 0f, 0f);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /**
      * Rewrites the swing progress vanilla is about to use.
      *
      * <p>Clamped below 1 because vanilla's transform divides by {@code (1 - progress)} in one place;
@@ -95,22 +172,25 @@ public class SwingModel extends Module {
      */
     public float scaleSwingProgress(float swingProgress) {
         if (onlyWhenAttacking.isToggled() && mc.thePlayer != null && mc.thePlayer.getSwingProgress(1f) <= 0f) {
-            // Nothing is swinging, so leave the equip animation at whatever it was.
+            // Nothing is swinging, so this is the equip motion rather than an attack.
             return swingProgress;
         }
 
         final double strength = swingStrength.getInput();
-        if (Math.abs(strength - 1.0) < 0.001) {
+        final boolean curve = smoothing.getInput() != 0;
+
+        // Smoothing is its own setting, so it still applies at the default strength of 1.0. Returning
+        // early there would have made the curve look broken until the slider was moved.
+        if (!curve && Math.abs(strength - 1.0) < 0.001) {
             return swingProgress;
         }
 
         float scaled = (float) (swingProgress * strength);
-        scaled = applySmoothing(scaled);
+        if (curve) {
+            scaled = applySmoothing(scaled);
+        }
 
         // Never exactly 1.0: vanilla divides by (1 - progress) and would produce an infinity.
-        if (scaled >= 1f) {
-            scaled = 0.999f;
-        }
         return Utils.limit(scaled, 0f, 0.999f);
     }
 
@@ -141,6 +221,10 @@ public class SwingModel extends Module {
      * is what reads as "heavy".</p>
      */
     private float applySmoothing(float progress) {
+        // The curve is only defined on 0..1 and the caller has not clamped yet when strength is above
+        // 1, so clamp here too: feeding sin() a value past a quarter turn bends the curve backwards.
+        progress = Utils.limit(progress, 0f, 1f);
+
         switch ((int) smoothing.getInput()) {
             case 1:
                 return (float) Math.sin(progress * Math.PI / 2.0);

@@ -168,8 +168,10 @@ public class HudChat extends Module {
 
         drawPanel(x, y, width, height);
 
+        // Ends with a reset so the timestamp's grey does not run on into the message, and with a
+        // separator because the two are concatenated into one coloured run sequence below.
         final String stamp = timestamp.isToggled()
-                ? "§7" + new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(now)) + " §r"
+                ? "§7" + new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(now)) + "§8 > §r"
                 : "";
 
         // The newest line sits nearest the input box in both cases. When reading, the plate is tall

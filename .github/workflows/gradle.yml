@@ -15,6 +15,7 @@ on:
       - 'gradle**'
       - 'build.gradle'
       - '.github/workflows/**'
+      - 'scripts/**'
   pull_request:
     paths:
       - '**.java'
@@ -22,6 +23,7 @@ on:
       - 'gradle**'
       - 'build.gradle'
       - '.github/workflows/**'
+      - 'scripts/**'
   # Makes it possible to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -54,8 +56,18 @@ jobs:
     # No pipe into tee here: a pipeline reports the status of its last command, so
     # `./gradlew build | tee log` would report tee's exit code and a compile error would
     # sail through as a green build with no jar. Keep the exit code honest.
+    # The exit code is still the build's: the log is captured first, then replayed, then the captured
+    # status is returned. `set +e` is needed because a failing gradle must not stop the job before the
+    # annotations are emitted, and the trailing exit re-raises its code so the job still goes red.
     - name: Execute Gradle build
-      run: ./gradlew build --stacktrace
+      shell: bash
+      run: |
+        set +e
+        ./gradlew build --stacktrace 2>&1 | tee gradle-build.log
+        STATUS=${PIPESTATUS[0]}
+        chmod +x scripts/annotate-build-errors.sh
+        bash scripts/annotate-build-errors.sh gradle-build.log || true
+        exit $STATUS
 
     - name: Send JAR to Discord Webhook
       # 'secrets' is not an allowed context in a step-level if, so the secret check lives in the
