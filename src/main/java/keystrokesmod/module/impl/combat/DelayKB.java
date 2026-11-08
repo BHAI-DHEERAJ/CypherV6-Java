@@ -157,7 +157,7 @@ public class DelayKB extends Module {
             // The newer packet already carries the position, so this removes the burst without
             // losing any information the server acts on.
             final TimedPacket next = queue.peek();
-            if (next != null && shouldCollapse(head.getPacket(), next.getPacket())) {
+            if (smallPackets.isToggled() && next != null && shouldCollapse(head.getPacket(), next.getPacket())) {
                 continue;
             }
 
@@ -171,6 +171,14 @@ public class DelayKB extends Module {
                 continue;
             } else {
                 PacketUtils.sendPacketNoEvent(rewrite(head.getPacket()));
+            }
+
+            if (smallPackets.isToggled()) {
+                // One position per tick, then stop. This is the fix for the flag: the loop above
+                // used to drain everything that was due in a single tick, so a 200ms hold released
+                // four C06PacketPlayerPosLook packets back to back. Vanilla sends one per tick, and
+                // a burst is exactly what a movement check measures.
+                break;
             }
         }
     }

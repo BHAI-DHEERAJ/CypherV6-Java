@@ -22,6 +22,9 @@ import net.minecraft.util.MathHelper;
 public class AuraLB extends Module {
     private final SliderSetting minCps;
     private final SliderSetting maxCps;
+    private final ButtonSetting doubleHit;
+    private final SliderSetting doubleHitChance;
+    private final ButtonSetting swingPerHit;
     private final SliderSetting reach;
     private final SliderSetting aimRange;
     private final SliderSetting aimSpeed;
@@ -37,10 +40,32 @@ public class AuraLB extends Module {
     private long nextAttack;
     private int wTapTicksLeft;
 
+    /**
+     * Ticks still owed from the previous second of clicking.
+     *
+     * <p>At 50 CPS the interval is 20ms, shorter than a tick, so a millisecond timer alone can only
+     * ever fire once per tick and the setting would silently cap at 20. Carrying the remainder
+     * forward lets more than one hit queued for the same tick go out, without inventing clicks on
+     * a tick where the budget says zero.</p>
+     */
+    private double hitsOwed;
+
     public AuraLB() {
         super("AuraLB", category.legit, "Attacks whoever is in range with smooth head rotations. W-tap built in.");
-        this.registerSetting(minCps = new SliderSetting("Min CPS", 8, 1, 20, 1));
-        this.registerSetting(maxCps = new SliderSetting("Max CPS", 11, 1, 20, 1));
+        // Ceiling raised to 50: above ~20 the limiter stops being "clicks per second" and becomes
+        // "clicks per tick", which is why the scheduler below counts ticks instead of using a
+        // millisecond interval. A 50 CPS ceiling is one hit per tick, the most a single client can
+        // legitimately put on the wire.
+        this.registerSetting(minCps = new SliderSetting("Min CPS", 8, 1, 50, 1));
+        this.registerSetting(maxCps = new SliderSetting("Max CPS", 11, 1, 50, 1));
+        this.registerSetting(doubleHit = new ButtonSetting("Double hit", false,
+                "Sends a second attack immediately after the first. The server sees one damage" +
+                        " event per hit, so this reads as two swings in the same tick."));
+        this.registerSetting(doubleHitChance = new SliderSetting("Double hit chance", 100, 0, 100, 5, "%",
+                () -> doubleHit.isToggled()));
+        this.registerSetting(swingPerHit = new ButtonSetting("Swing per hit", true,
+                "Swings the arm for every attack, including the second of a double hit. Off sends the" +
+                        " damage without the animation, which looks like a hit with no swing."));
         this.registerSetting(reach = new SliderSetting("Reach", 3.0, 1.0, 3.0, 0.1, "Vanilla maximum is 3.0"));
         this.registerSetting(aimRange = new SliderSetting("Aim range", 6.0, 3.0, 9.0, 0.5, "How far we look at targets. Attack still capped by Reach."));
         this.registerSetting(aimSpeed = new SliderSetting("Aim speed", 60, 5, 180, 1, "Head movement speed"));
@@ -57,6 +82,7 @@ public class AuraLB extends Module {
     @Override
     public void onDisable() {
         wTapTicksLeft = 0;
+        hitsOwed = 0;
     }
 
     @Override
@@ -109,15 +135,46 @@ public class AuraLB extends Module {
             return; // look at far targets but only attack inside reach
         }
 
-        float cps = (float) Utils.randomizeDouble(minCps.getInput(), maxCps.getInput());
+        final double cps = Utils.randomizeDouble(minCps.getInput(), maxCps.getInput());
+
+        // Hits this tick: the budget accrues at cps/20 per tick, and anything the millisecond timer
+        // has already cleared is spent. Capped at 2 because two is the most the packet stream will
+        // carry in one tick before the server coalesces them into one damage event anyway.
+        hitsOwed += cps / 20.0;
+
         if (System.currentTimeMillis() >= nextAttack) {
-            Utils.attackEntity(target, true);
+            int hits = Math.min(2, (int) hitsOwed);
+            if (hits <= 0) {
+                // Budget not ready yet; keep the accrual and try again next tick.
+                hitsOwed = Math.min(hitsOwed, 2.0);
+                return;
+            }
+
+            hitsOwed -= hits;
+
+            for (int i = 0; i < hits; i++) {
+                // The second hit of a pair only swings when asked to; vanilla plays the swing sound
+                // and animation client-side, so suppressing it makes a fast double look like one.
+                Utils.attackEntity(target, swingPerHit.isToggled() || i == 0);
+            }
+
+            if (doubleHit.isToggled() && Math.random() * 100 < doubleHitChance.getInput()) {
+                // An extra attack in the same tick, after the scheduled ones. Kept out of hitsOwed
+                // so it never eats the next tick's budget.
+                Utils.attackEntity(target, swingPerHit.isToggled());
+            }
+
             if (wTap.isToggled() && Math.random() * 100 < wTapChance.getInput()) {
                 KeyBinding.setKeyBindState(mc.gameSettings.keyBindForward.getKeyCode(), false);
                 wTapTicksLeft = 1 + Utils.randomizeInt(0, 1);
             }
+
             nextAttack = System.currentTimeMillis() + (long) (1000.0 / cps);
         }
+
+        // Never let the budget grow while nothing is in range; otherwise the first hit after
+        // walking up to someone would arrive as a burst.
+        hitsOwed = Math.min(hitsOwed, 2.0);
     }
 
     private EntityLivingBase getTarget() {

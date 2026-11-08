@@ -6,6 +6,7 @@ import keystrokesmod.module.Module;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
+import keystrokesmod.mixins.impl.gui.GuiContainerAccessor;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.render.Easing;
 import net.minecraft.client.gui.GuiChat;
@@ -72,8 +73,8 @@ public class Animator extends Module {
                 "Outlines the slot under the cursor with the theme accent."));
 
         this.registerSetting(easing = new ModeSetting("Easing", new String[]{
-                "Quint", "Expo", "Back", "Circ", "Sine"}, 0,
-                "How the pop decelerates. Back overshoots slightly, which reads as the most bouncy."));
+                "Quint", "Expo", "Elastic", "Circ", "Sine"}, 0,
+                "How the pop decelerates. Elastic overshoots, which reads as the most bouncy."));
         this.registerSetting(fromScale = new SliderSetting("From scale", 0.88, MIN_SCALE, 1.0, 0.01,
                 "Size the screen starts at. 1.0 disables the scale and leaves only the fade."));
         this.registerSetting(duration = new SliderSetting("Duration", 220, 80, 600, 10, "ms"));
@@ -94,7 +95,7 @@ public class Animator extends Module {
             case 1:
                 return Easing.EASE_OUT_EXPO;
             case 2:
-                return Easing.EASE_OUT_BACK;
+                return Easing.EASE_OUT_ELASTIC;
             case 3:
                 return Easing.EASE_OUT_CIRC;
             case 4:
@@ -217,8 +218,9 @@ public class Animator extends Module {
         final int colour = ((int) (highlightAlpha.getInput() * alphaMultiplier) << 24)
                 | (Utils.getChroma(4L, 0L) & 0x00FFFFFF);
 
-        final int x = container.guiLeft + hovered.xDisplayPosition;
-        final int y = container.guiTop + hovered.yDisplayPosition;
+        final GuiContainerAccessor accessor = (GuiContainerAccessor) container;
+        final int x = accessor.getGuiLeft() + hovered.xDisplayPosition;
+        final int y = accessor.getGuiTop() + hovered.yDisplayPosition;
 
         GL11.glDisable(GL11.GL_TEXTURE_2D);
         GL11.glEnable(GL11.GL_BLEND);

@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_8",
   "client": [
     "gui.GuiConnectingAccessor",
+    "gui.GuiContainerAccessor",
     "gui.GuiScreenAccessor",
     "client.KeyBindingAccessor",
     "client.MinecraftAccessor",
