@@ -187,7 +187,6 @@ public class CategoryComponent {
         RenderUtils.scissor(0, this.y - 2, this.x + this.width + 4, extra - this.y + 4);
 
         // One card for every category, from the shared design system. The accent outline is what
-        // replaces the old rainbow/solid if-else: it is on when the panel is open or hovered, and
         // the gradient comes from the user's theme rather than a hardcoded pair of colours.
         final float panelRadius = Glass.panelRadius();
         final boolean accent = (categoryOpened || hovering) && Gui.rainBowOutlines.isToggled();

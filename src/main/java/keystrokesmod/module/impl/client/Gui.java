@@ -18,7 +18,8 @@ public class Gui extends Module {
 
     public Gui() {
         super("Gui", Module.category.trash, 54);
-        this.registerSetting(rainBowOutlines = new ButtonSetting("Rainbow outlines", true));
+        this.registerSetting(rainBowOutlines = new ButtonSetting("Accent outline", true,
+                "Tints the outline of an open or hovered ClickGUI category. Off leaves it white."));
         this.registerSetting(removePlayerModel = new ButtonSetting("Remove player model", false));
         this.registerSetting(removeWatermark = new ButtonSetting("Remove watermark", false));
         this.registerSetting(translucentBackground = new ButtonSetting("Translucent background", true));

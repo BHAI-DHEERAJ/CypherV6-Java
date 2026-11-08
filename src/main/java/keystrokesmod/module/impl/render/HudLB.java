@@ -62,6 +62,9 @@ public class HudLB extends Module implements Moveable {
     private final ButtonSetting numbers;
     private final ButtonSetting uppercaseTitle;
     private final SliderSetting scoreboardScale;
+    private final ButtonSetting vanillaPlacement;
+    private final SliderSetting vanillaGap;
+    private final SliderSetting vanillaMargin;
     private final SliderSetting xOffset;
     private final SliderSetting yOffset;
 
@@ -103,8 +106,19 @@ public class HudLB extends Module implements Moveable {
         this.registerSetting(uppercaseTitle = new ButtonSetting("Uppercase title", true,
                 "Server titles are often lowercase; this only affects the header."));
         this.registerSetting(scoreboardScale = new SliderSetting("Scale", 1.0, 0.6, 1.6, 0.05));
-        this.registerSetting(xOffset = new SliderSetting("X", 4.0, 0.0, 400.0, 1.0, "px"));
-        this.registerSetting(yOffset = new SliderSetting("Y", 4.0, 0.0, 400.0, 1.0, "px"));
+        // Placed where vanilla puts it by default: the same right edge, the same height up, the
+        // same width driven by the longest line. Only the font and the corners differ, which is the
+        // point of the module.
+        this.registerSetting(vanillaPlacement = new ButtonSetting("Vanilla position", true,
+                "Right-align against the same edge and height vanilla uses, sized to its content."));
+        this.registerSetting(vanillaGap = new SliderSetting("Right gap", 2, 0, 40, 1, "px",
+                "Vanilla's own margin from the right edge is 2.", () -> vanillaPlacement.isToggled()));
+        this.registerSetting(vanillaMargin = new SliderSetting("Top gap", 2, 0, 40, 1, "px",
+                "Vanilla starts 2px below the top edge.", () -> vanillaPlacement.isToggled()));
+        this.registerSetting(xOffset = new SliderSetting("X", 4.0, 0.0, 400.0, 1.0, "px",
+                () -> !vanillaPlacement.isToggled()));
+        this.registerSetting(yOffset = new SliderSetting("Y", 4.0, 0.0, 400.0, 1.0, "px",
+                () -> !vanillaPlacement.isToggled()));
 
         this.registerSetting(bookIndicator = new ButtonSetting("Book indicator", true,
                 "Shows a curved chip with the icon and name of a book you are carrying."));
@@ -221,10 +235,27 @@ public class HudLB extends Module implements Moveable {
         final float lineHeight = (float) (font.height() + 1.0) * scale;
         final float headerHeight = lineHeight + 4f * scale;
 
-        final float x = (float) xOffset.getInput();
-        final float y = (float) yOffset.getInput();
+        // Vanilla's height formula: three rows minimum, nine maximum, at nine pixels a row plus
+        // the title. Reproducing it here is what keeps the panel the same size as the one it
+        // replaces, so nothing on screen shifts when the module is toggled.
+        final int vanillaRows = Math.max(3, Math.min(rows.size() + 1, 9));
+        final float vanillaHeight = (float) vanillaRows * 9f + 1f;
+
         final float boxWidth = widest + pad * 2f;
-        final float boxHeight = headerHeight + rows.size() * lineHeight + pad;
+        final float boxHeight = vanillaPlacement.isToggled()
+                ? Math.max(vanillaHeight, headerHeight + rows.size() * lineHeight + pad)
+                : headerHeight + rows.size() * lineHeight + pad;
+
+        final float x;
+        final float y;
+        if (vanillaPlacement.isToggled()) {
+            final float margin = (float) vanillaGap.getInput();
+            x = new ScaledResolution(mc).getScaledWidth() - boxWidth - margin;
+            y = (float) vanillaMargin.getInput();
+        } else {
+            x = (float) xOffset.getInput();
+            y = (float) yOffset.getInput();
+        }
 
         drawPanel(x, y, boxWidth, boxHeight);
 

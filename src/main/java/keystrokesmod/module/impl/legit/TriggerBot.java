@@ -21,11 +21,16 @@ public class TriggerBot extends Module {
     private final ButtonSetting wallCheck;
     private final SliderSetting minCps;
     private final SliderSetting maxCps;
+    private final ButtonSetting doubleHit;
+    private final SliderSetting doubleHitChance;
     private final SliderSetting reach;
     private final ButtonSetting randomKeySequence;
     private final SliderSetting randomKeyChance;
 
     private long nextAttack;
+
+    /** Ticks of click budget still owed; see the comment in the attack block. */
+    private double hitsOwed;
     private long nextKeySequenceCheck;
     private long keyOnePressAt;
 
@@ -35,8 +40,14 @@ public class TriggerBot extends Module {
         this.registerSetting(targetMobs = new ButtonSetting("Target mobs", true));
         this.registerSetting(targetInvisible = new ButtonSetting("Target invisible", true));
         this.registerSetting(wallCheck = new ButtonSetting("Wall check", true, "Ignores enemies behind walls."));
-        this.registerSetting(minCps = new SliderSetting("Min CPS", 8, 1, 20, 1));
-        this.registerSetting(maxCps = new SliderSetting("Max CPS", 11, 1, 20, 1));
+        // Same ceiling as AuraLB: above 20 CPS the timer is shorter than a tick, so the budget has
+        // to accrue per tick or the setting lies.
+        this.registerSetting(minCps = new SliderSetting("Min CPS", 8, 1, 50, 1));
+        this.registerSetting(maxCps = new SliderSetting("Max CPS", 11, 1, 50, 1));
+        this.registerSetting(doubleHit = new ButtonSetting("Double hit", false,
+                "Sends a second attack in the same tick as the first."));
+        this.registerSetting(doubleHitChance = new SliderSetting("Double hit chance", 100, 0, 100, 5, "%",
+                () -> doubleHit.isToggled()));
         this.registerSetting(reach = new SliderSetting("Reach", 3.0, 1.0, 3.0, 0.1, "Vanilla maximum is 3.0"));
         this.registerSetting(randomKeySequence = new ButtonSetting("2 then 1", true, "Occasionally presses 2, then 1 one second later."));
         this.registerSetting(randomKeyChance = new SliderSetting("2 then 1 chance", 5.0, 0.0, 100.0, 1.0, "Chance per second."));
@@ -73,11 +84,34 @@ public class TriggerBot extends Module {
         if (mc.thePlayer.getDistanceToEntity(target) > reach.getInput()) return;
         if (wallCheck.isToggled() && !mc.thePlayer.canEntityBeSeen(target)) return;
 
-        float cps = (float) Utils.randomizeDouble(minCps.getInput(), maxCps.getInput());
+        final double cps = Utils.randomizeDouble(minCps.getInput(), maxCps.getInput());
+
+        // Budget accrues per tick, so settings above 20 actually produce more than one hit a tick
+        // instead of silently capping at the tick rate.
+        hitsOwed += cps / 20.0;
+
         if (System.currentTimeMillis() >= nextAttack && target.isEntityAlive()) {
-            Utils.attackEntity(target, true);
-            nextAttack = System.currentTimeMillis() + (long) (1000.0 / cps);
+            final int hits = Math.min(2, (int) hitsOwed);
+
+            if (hits > 0) {
+                hitsOwed -= hits;
+
+                for (int i = 0; i < hits; i++) {
+                    Utils.attackEntity(target, true);
+                }
+
+                if (doubleHit.isToggled() && Math.random() * 100 < doubleHitChance.getInput()) {
+                    // Deliberately outside hitsOwed so the extra swing never eats the next budget.
+                    Utils.attackEntity(target, true);
+                }
+
+                nextAttack = System.currentTimeMillis() + (long) (1000.0 / cps);
+            }
         }
+
+        // Never bank hits while nothing is under the crosshair, or the first trigger after looking
+        // at someone arrives as a burst.
+        hitsOwed = Math.min(hitsOwed, 2.0);
     }
 
     private void updateRandomKeySequence() {

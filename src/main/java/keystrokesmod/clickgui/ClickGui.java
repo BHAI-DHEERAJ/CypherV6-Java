@@ -15,6 +15,7 @@ import keystrokesmod.utility.Timer;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.font.FontManager;
 import keystrokesmod.utility.font.IFont;
+import keystrokesmod.utility.render.Glass;
 import keystrokesmod.utility.render.GradientBlur;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.*;
@@ -237,19 +238,22 @@ public class ClickGui extends GuiScreen {
             int h = this.height / 4;
             int wd = this.width / 2;
             int w_c = 30 - this.aT.getValueInt(0, 30, 3);
-            getFont().drawCenteredString("r", wd + 1 - w_c, h - 25, Utils.getChroma(2L, 1500L));
-            getFont().drawCenteredString("a", wd - w_c, h - 15, Utils.getChroma(2L, 1200L));
-            getFont().drawCenteredString("v", wd - w_c, h - 5, Utils.getChroma(2L, 900L));
-            getFont().drawCenteredString("e", wd - w_c, h + 5, Utils.getChroma(2L, 600L));
-            getFont().drawCenteredString("n", wd - w_c, h + 15, Utils.getChroma(2L, 300L));
-            getFont().drawCenteredString("XD", wd + 1 + w_c, h + 30, Utils.getChroma(2L, 0L));
-            getFont().drawCenteredString("v2", wd + 1 + w_c, h + 40, Utils.getChroma(2L, 0L));
-            this.drawVerticalLine(wd - 10 - w_c, h - 30, h + 53, Color.white.getRGB());
-            this.drawVerticalLine(wd + 10 + w_c, h - 30, h + 53, Color.white.getRGB());
+            // The watermark letters used to cycle chroma, which is the loudest remaining colour on
+            // the screen. They now take the theme's single calm tint, matching the panels.
+            final int mark = Glass.accentInt(h);
+            getFont().drawCenteredString("r", wd + 1 - w_c, h - 25, mark);
+            getFont().drawCenteredString("a", wd - w_c, h - 15, mark);
+            getFont().drawCenteredString("v", wd - w_c, h - 5, mark);
+            getFont().drawCenteredString("e", wd - w_c, h + 5, mark);
+            getFont().drawCenteredString("n", wd - w_c, h + 15, mark);
+            getFont().drawCenteredString("XD", wd + 1 + w_c, h + 30, mark);
+            getFont().drawCenteredString("v2", wd + 1 + w_c, h + 40, mark);
+            this.drawVerticalLine(wd - 10 - w_c, h - 30, h + 53, Glass.LINE.getRGB());
+            this.drawVerticalLine(wd + 10 + w_c, h - 30, h + 53, Glass.LINE.getRGB());
             if (this.aL != null) {
                 r = this.aL.getValueInt(0, 20, 2);
-                this.drawHorizontalLine(wd - 10, wd - 10 + r, h - 29, -1);
-                this.drawHorizontalLine(wd + 10, wd + 10 - r, h + 52, -1);
+                this.drawHorizontalLine(wd - 10, wd - 10 + r, h - 29, Glass.LINE.getRGB());
+                this.drawHorizontalLine(wd + 10, wd + 10 - r, h + 52, Glass.LINE.getRGB());
             }
         }
 
