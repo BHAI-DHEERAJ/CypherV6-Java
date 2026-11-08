@@ -111,9 +111,11 @@ public class HudLB extends Module implements Moveable {
         // point of the module.
         this.registerSetting(vanillaPlacement = new ButtonSetting("Vanilla position", true,
                 "Right-align against the same edge and height vanilla uses, sized to its content."));
-        this.registerSetting(vanillaGap = new SliderSetting("Right gap", 2, 0, 40, 1, "px",
+        // No unit argument in these constructors: the 7th parameter is the tooltip and the 8th is
+        // the visibility check, so the order matters.
+        this.registerSetting(vanillaGap = new SliderSetting("Right gap", 2, 0, 40, 1,
                 "Vanilla's own margin from the right edge is 2.", () -> vanillaPlacement.isToggled()));
-        this.registerSetting(vanillaMargin = new SliderSetting("Top gap", 2, 0, 40, 1, "px",
+        this.registerSetting(vanillaMargin = new SliderSetting("Top gap", 2, 0, 40, 1,
                 "Vanilla starts 2px below the top edge.", () -> vanillaPlacement.isToggled()));
         this.registerSetting(xOffset = new SliderSetting("X", 4.0, 0.0, 400.0, 1.0, "px",
                 () -> !vanillaPlacement.isToggled()));
