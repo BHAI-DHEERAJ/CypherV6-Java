@@ -4,7 +4,7 @@ import keystrokesmod.module.impl.client.Notifications;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SubMode;
 import keystrokesmod.utility.Theme;
-import keystrokesmod.utility.render.ColorUtils;
+import keystrokesmod.utility.font.CenterMode;
 import keystrokesmod.utility.font.FontManager;
 import keystrokesmod.utility.font.IFont;
 import keystrokesmod.utility.render.Glass;
@@ -87,12 +87,12 @@ public class DefaultNotification extends SubMode<Notifications> implements INoti
         // Type accent down the left edge: colour is the fastest way to tell an error from an info at
         // a glance, and a full-width tint would fight the glass.
         RRectUtils.drawRound(x + 1.2f, y + 2.2f, 2f, height - 4.4f, 1f,
-                withAlpha(accent, alpha));
+                new Color(withAlpha(accent, alpha), true));
 
         final float iconX = x + PADDING + 4.2f;
         final float iconY = y + PADDING + TITLE_HEIGHT / 2f;
         FontManager.icon20.drawString(iconFor(notification.getType()), iconX, iconY,
-                keystrokesmod.utility.font.CenterMode.XY, false, withAlpha(accent, alpha));
+                CenterMode.XY, false, withAlpha(accent, alpha));
 
         final float textX = x + PADDING + ICON_COLUMN + 2f;
         final float titleY = y + PADDING - 1f;
@@ -111,12 +111,12 @@ public class DefaultNotification extends SubMode<Notifications> implements INoti
         final float barY = y + height - BAR_HEIGHT - 1.4f;
         final float barWidth = WIDTH - PADDING * 2f;
         RRectUtils.drawRound(x + PADDING, barY, barWidth, BAR_HEIGHT, BAR_HEIGHT / 2f,
-                withAlpha(Glass.LINE.getRGB(), alpha * 0.6f));
+                new Color(withAlpha(Glass.LINE.getRGB(), alpha * 0.6f), true));
 
         final float remaining = 1f - notification.getProgress();
         if (remaining > 0.01f) {
             RRectUtils.drawRound(x + PADDING, barY, Math.max(BAR_HEIGHT, barWidth * remaining),
-                    BAR_HEIGHT, BAR_HEIGHT / 2f, withAlpha(accent, alpha * 0.85f));
+                    BAR_HEIGHT, BAR_HEIGHT / 2f, new Color(withAlpha(accent, alpha * 0.85f), true));
         }
 
         notification.setMeasured(WIDTH, height);
@@ -222,8 +222,15 @@ public class DefaultNotification extends SubMode<Notifications> implements INoti
         return out.toString();
     }
 
-    private static Color withAlpha(int rgb, float alpha) {
+    /**
+     * Packs an RGB with a computed alpha.
+     *
+     * <p>Returns an int rather than a Color because every consumer here is a packed-ARGB drawing
+     * call: the font renderer and the rounded-rect primitives both take ints, and converting at each
+     * call site is where the previous version went wrong.</p>
+     */
+    private static int withAlpha(int rgb, float alpha) {
         final int a = (int) (Math.max(0f, Math.min(1f, alpha)) * 255f);
-        return new Color((rgb >> 16 & 0xFF), (rgb >> 8 & 0xFF), (rgb & 0xFF), a);
+        return (a << 24) | (rgb & 0x00FFFFFF);
     }
 }

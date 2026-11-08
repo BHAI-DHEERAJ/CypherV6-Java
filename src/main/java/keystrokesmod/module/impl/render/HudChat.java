@@ -12,6 +12,7 @@ import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.event.render.Render2DEvent;
 import keystrokesmod.mixins.impl.gui.GuiNewChatAccessor;
 import net.minecraft.client.gui.ChatLine;
+import net.minecraft.client.gui.GuiChat;
 import net.minecraft.client.gui.GuiNewChat;
 import net.minecraft.util.MathHelper;
 
@@ -38,6 +39,14 @@ import java.util.concurrent.ConcurrentLinkedDeque;
  * tick counter, and using it for the fade would tie how long a line lingers to the tick rate.</p>
  */
 public class HudChat extends Module {
+    /**
+     * How many messages are kept for scrolling.
+     *
+     * <p>Vanilla keeps 100; matching it means opening the chat shows the same depth of history a
+     * vanilla client would, including after a long quiet period.</p>
+     */
+    private static final int SCROLLBACK_LINES = 100;
+
     private final ModeSetting style;
     private final SliderSetting xOffset;
     private final SliderSetting yOffset;
@@ -119,15 +128,20 @@ public class HudChat extends Module {
 
         final long now = System.currentTimeMillis();
         final long fadeMs = (long) (fadeTime.getInput() * 1000.0);
-        final int maxLines = (int) visibleLines.getInput();
 
-        // Drop lines that have fully faded so memory cannot grow while the module sits enabled.
-        if (fadeMs > 0) {
-            while (!entries.isEmpty() && now - entries.peekLast().millis > fadeMs) {
-                entries.pollLast();
-            }
-        }
+        // Opening the chat stops the fade, the way vanilla does. A log you are trying to read should
+        // not fade out from under you while you read it.
+        final boolean reading = mc.currentScreen instanceof GuiChat;
 
+        // While reading, show the whole scrollback; closed, only the configured number of lines.
+        final int maxLines = reading
+                ? Math.min(SCROLLBACK_LINES, entries.size() < 1 ? 1 : entries.size())
+                : (int) visibleLines.getInput();
+
+        // Faded lines are NO LONGER deleted. Deleting them on a timer is exactly why there was no
+        // history to scroll back through: by the time the chat was opened, everything older than the
+        // fade time had already been destroyed. The list is capped by size instead (see sync), so
+        // memory is still bounded without losing anything the player might want to read.
         final List<Entry> shown = new ArrayList<>(maxLines);
         int taken = 0;
         for (Entry entry : entries) {
@@ -158,13 +172,14 @@ public class HudChat extends Module {
                 ? "§7" + new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(now)) + " §r"
                 : "";
 
-        // Draw bottom-up from the newest entry so the newest line is always the one nearest the
-        // input box, which is where the eye already is.
+        // The newest line sits nearest the input box in both cases. When reading, the plate is tall
+        // enough for the whole scrollback, so the text starts at the same place and simply runs
+        // further up inside it.
         float textY = y + 5f + (maxLines - 1) * lineHeight;
 
         for (Entry entry : shown) {
             int alpha = 255;
-            if (fadeMs > 0) {
+            if (fadeMs > 0 && !reading) {
                 final float t = Glass.clamp(1f - (float) (now - entry.millis) / (float) fadeMs, 0f, 1f);
                 alpha = (int) (255 * t);
             }
@@ -267,8 +282,9 @@ public class HudChat extends Module {
             lastCounter = highest;
         }
 
-        // Hard cap so a chat-flood cannot pin memory even with fading disabled.
-        while (entries.size() > 200) {
+        // Hard cap so a chat flood cannot pin memory. This is the only place entries are dropped
+        // now, which is what keeps the history intact while the panel is closed.
+        while (entries.size() > SCROLLBACK_LINES) {
             entries.pollLast();
         }
     }
