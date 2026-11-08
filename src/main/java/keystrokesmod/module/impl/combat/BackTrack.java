@@ -1,13 +1,13 @@
 package keystrokesmod.module.impl.combat;
 
-import keystrokesmod.event.network.AttackEntityEvent;
 import keystrokesmod.event.network.ReceivePacketEvent;
+import keystrokesmod.event.network.AttackEntityEvent;
 import keystrokesmod.event.render.Render3DEvent;
 import keystrokesmod.event.world.WorldChangeEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
-import keystrokesmod.module.impl.player.Blink;
 import keystrokesmod.module.setting.impl.ButtonSetting;
+import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.backtrack.EntityPacketDelay;
@@ -16,58 +16,150 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.network.play.server.S18PacketEntityTeleport;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.Random;
+
 /**
- * Holds an opponent's position stream for a rolling window while you fight them.
+ * Delays an opponent's position updates so their hitbox lags behind where they really are.
  *
- * <p>Every movement packet the server sends for the target is replayed {@code hold} milliseconds
- * after it arrived, so their rendered body sits in the recent past while the server is already
- * somewhere else. The queued deltas are summed as they come in, which gives the real position of the
- * target at any moment — the same estimate {@code FakeLagBlink} keeps for your own movement via
- * {@code PacketUtils.getPos}. With {@code Real position} on, that estimate is drawn as a box, so the
- * gap between the body on screen and the body you should be aiming at is visible.</p>
+ * <p>Modelled on how Vape V4 describes its own Backtrack: <i>"temporarily delays position updates
+ * for a player you attack while they are moving away, giving you the useful parts of higher latency
+ * without applying constant lag."</i> The important half of that sentence is the condition. Holding
+ * packets at all times is FakeLag, and it is both obvious and unusable — this only engages when the
+ * target is moving out of reach, which is precisely the moment a lagging position is worth anything,
+ * and lets go the rest of the time so the connection looks normal.</p>
  *
- * <h3>Why the old version did nothing</h3>
+ * <h3>Why lags a position rather than extending reach</h3>
  *
+ * <p>The server keeps its own copy of where everyone is, and every client sees that copy a little
+ * late. Servers compensate for that delay, which is why high ping effectively gives a wider attack
+ * window. Backtrack reproduces the effect deliberately: by holding the target's position packets,
+ * the client keeps rendering and attacking the position the server still believes in, so hits land
+ * on a body that has already moved on.</p>
+ *
+ * <h3>When it stops itself</h3>
+ *
+ * <p>Three guards, and all three exist because the failure mode is worse than not working:</p>
  * <ul>
- *     <li>It engaged only on {@code AttackEntityEvent}, which auras that write
- *     {@code C02PacketUseEntity} straight into the queue never post.</li>
- *     <li>Target selection ran {@code AntiBot.isBot}, which returns true for every non-player and
- *     several player cases, so real opponents were skipped whenever AntiBot was enabled.</li>
- *     <li>It ignored {@code S18PacketEntityTeleport} entirely, so a server correction left the
- *     estimate permanently offset.</li>
+ *     <li><b>Cooldown</b> — backtracking continuously for a whole fight is a pattern; short windows
+ *     separated by normal play are not.</li>
+ *     <li><b>Pause on hurt</b> — a target mid-hurt-animation is already in the hit window, so
+ *     holding packets there buys nothing and only adds desync.</li>
+ *     <li><b>Flush when closer</b> — if the real position is nearer than the lagged one, the lag is
+ *     now costing a hit instead of gaining one, so the queue is released immediately.</li>
  * </ul>
+ *
+ * <p>The latency is randomised per cycle rather than fixed. A constant delay produces a constant
+ * offset, which is measurable; a value that moves around looks like an ordinary connection.</p>
  */
 public class BackTrack extends Module {
-    private final SliderSetting hold;
-    private final SliderSetting engageRange;
-    private final ButtonSetting onAttackOnly;
-    private final ButtonSetting realPosition;
+    /** Targets further than this are not worth backtracking: the lag would not be in reach anyway. */
+    private final SliderSetting range;
+    private final SliderSetting minLatency;
+    private final SliderSetting maxLatency;
+    private final SliderSetting cooldown;
+    private final SliderSetting chance;
+    private final SliderSetting trackingBuffer;
+    private final SliderSetting lastAttack;
+
+    private final ButtonSetting movingAwayOnly;
+    private final ButtonSetting pauseOnHurt;
+    private final SliderSetting hurtTime;
+    private final ButtonSetting flushWhenCloser;
     private final SliderSetting maxOffset;
-    private final ButtonSetting showHeldPackets;
+
+    private final ModeSetting targetMode;
+    private final ButtonSetting renderServerPos;
+    private final ButtonSetting showHeld;
 
     private final EntityPacketDelay buffer = new EntityPacketDelay();
+    private final Random random = new Random();
 
     private Entity tracked;
+    private long lastAttackAt;
+    private long cooldownUntil;
+    /** Latency chosen for the current cycle; re-rolled each time backtrack re-engages. */
+    private long currentLatency;
+    private boolean engaged;
+
+    private static final int MODE_ATTACK = 0;
+    private static final int MODE_RANGE = 1;
 
     public BackTrack() {
         super("BackTrack", category.combat,
-                "Holds an opponent's movement packets for a moment, so their hitbox lags behind.");
+                "Lags an opponent's position while they back away, so your hits still reach them.");
 
-        this.registerSetting(hold = new SliderSetting("Hold", 300, 50, 1000, 25, "ms"));
-        this.registerSetting(engageRange = new SliderSetting("Range", 6.0, 3.0, 16.0, 0.5, "blocks"));
-        this.registerSetting(onAttackOnly = new ButtonSetting("Only after attacking", false,
-                "Only engage on players you have hit. Off tracks the nearest opponent automatically."));
-        this.registerSetting(realPosition = new ButtonSetting("Real position", true,
-                "Draws a box where the target actually is, instead of where they are rendered."));
-        this.registerSetting(maxOffset = new SliderSetting("Max offset", 2.0, 0.5, 6.0, 0.25, "blocks"));
-        this.registerSetting(showHeldPackets = new ButtonSetting("HUD size", true,
-                "Shows the number of held packets in the HUD entry for this module."));
+        this.registerSetting(range = new SliderSetting("Range", 6.0, 3.0, 16.0, 0.5,
+                "Targets further than this are ignored; lagging someone out of reach gains nothing."));
+        this.registerSetting(minLatency = new SliderSetting("Min latency", 100, 0, 500, 10,
+                "Lower bound of the delay, in ms, rolled once per engagement."));
+        this.registerSetting(maxLatency = new SliderSetting("Max latency", 150, 0, 500, 10,
+                "Upper bound of the delay, in ms. A range rather than a fixed value keeps the offset" +
+                        " from being a constant a check can measure."));
+        this.registerSetting(cooldown = new SliderSetting("Cooldown", 750, 0, 5000, 50,
+                "ms of normal play required after an engagement ends. Continuous backtracking is a" +
+                        " pattern; short windows are not."));
+        this.registerSetting(chance = new SliderSetting("Chance", 100, 0, 100, 5,
+                "Percent chance of engaging on a given attack.", () -> targetMode.getInput() == MODE_ATTACK));
+        this.registerSetting(trackingBuffer = new SliderSetting("Tracking buffer", 500, 0, 2000, 50,
+                "ms to keep tracking after the target leaves range, so a step out and back does not" +
+                        " restart the whole cycle."));
+        this.registerSetting(lastAttack = new SliderSetting("Last attack", 1000, 100, 5000, 50,
+                "ms after your last attack that backtrack may stay active."));
+
+        this.registerSetting(movingAwayOnly = new ButtonSetting("Only when moving away", true,
+                "Engage only while the target is moving out of reach. This is what makes the module" +
+                        " useful rather than just laggy: the rest of the time the connection is normal."));
+        this.registerSetting(pauseOnHurt = new ButtonSetting("Pause on hurt", true,
+                "Release while the target is already in their hurt animation, where the lag buys" +
+                        " nothing and only adds desync."));
+        this.registerSetting(hurtTime = new SliderSetting("Hurt time", 3, 0, 10, 1,
+                "Remaining hurt ticks that trigger the pause.", pauseOnHurt::isToggled));
+        this.registerSetting(flushWhenCloser = new ButtonSetting("Flush when closer", true,
+                "Release immediately if the real position is nearer than the lagged one, so the lag" +
+                        " never costs a hit it was meant to gain."));
+        this.registerSetting(maxOffset = new SliderSetting("Max offset", 2.0, 0.5, 6.0, 0.25,
+                "Blocks of drift allowed before the queue is released. Past this the target would" +
+                        " rubber-band a distance a movement check would call impossible."));
+
+        this.registerSetting(targetMode = new ModeSetting("Target", new String[]{"Attack", "Range"}, MODE_ATTACK,
+                "Attack tracks whoever you hit. Range tracks the nearest opponent each tick."));
+        this.registerSetting(renderServerPos = new ButtonSetting("Render server pos", true,
+                "Draws where the server believes the target is, so the gap is visible."));
+        this.registerSetting(showHeld = new ButtonSetting("HUD size", true,
+                "Shows the held packet count in the HUD entry."));
+    }
+
+    @Override
+    public void guiUpdate() {
+        Utils.correctValue(minLatency, maxLatency);
     }
 
     @Override
     public String getInfo() {
-        return showHeldPackets.isToggled() ? String.valueOf(buffer.size()) : "";
+        return showHeld.isToggled() ? String.valueOf(buffer.size()) : "";
     }
+
+    @Override
+    public void onEnable() {
+        reset();
+    }
+
+    @Override
+    public void onDisable() {
+        releaseNow();
+        reset();
+    }
+
+    private void reset() {
+        buffer.clear();
+        tracked = null;
+        engaged = false;
+        lastAttackAt = 0L;
+        cooldownUntil = 0L;
+        currentLatency = (long) minLatency.getInput();
+    }
+
+    // ------------------------------------------------------------------ decisions
 
     @EventListener
     public void onAttack(@NotNull AttackEntityEvent event) {
@@ -76,24 +168,150 @@ public class BackTrack extends Module {
         }
 
         final Entity target = event.getTarget();
-
         if (!(target instanceof EntityPlayer) || target == mc.thePlayer || target.isDead) {
             return;
         }
 
-        if (mc.thePlayer.getDistanceToEntity(target) > engageRange.getInput()) {
-            return;
+        lastAttackAt = System.currentTimeMillis();
+
+        // A hit on a different player retargets rather than stacking two held entities.
+        if (tracked != null && tracked != target) {
+            releaseNow();
         }
 
         tracked = target;
-        buffer.trackRolling(target.getEntityId(), (long) hold.getInput());
+    }
+
+    /** Client thread, once per tick: the only place engagement actually starts and stops. */
+    @Override
+    public void onUpdate() {
+        if (!Utils.nullCheck()) {
+            releaseNow();
+            return;
+        }
+
+        buffer.release(System.currentTimeMillis());
+
+        final long now = System.currentTimeMillis();
+
+        if (targetMode.getInput() == MODE_RANGE && tracked == null) {
+            tracked = nearestTarget();
+        }
+
+        if (!shouldEngage(now)) {
+            if (engaged) {
+                disengage(now);
+            }
+            return;
+        }
+
+        if (!engaged) {
+            engaged = true;
+            currentLatency = rollLatency();
+        }
+
+        buffer.trackRolling(tracked.getEntityId(), currentLatency);
     }
 
     /**
-     * Netty thread. Only the concurrent queue and the volatile target id are touched here.
+     * Whether the module should be holding right now.
      *
-     * <p>A teleport means the server moved the entity outright, so the held rollback is already
-     * wrong: flush it and let the correction through, instead of freezing a position the server has
+     * <p>Every condition here is a reason not to hold, and they are ordered cheapest first: the
+     * per-tick checks run before anything that touches the target's state.</p>
+     */
+    private boolean shouldEngage(long now) {
+        if (tracked == null || tracked.isDead || !tracked.isEntityAlive()) {
+            return false;
+        }
+        if (now < cooldownUntil) {
+            return false;
+        }
+
+        final double distance = mc.thePlayer.getDistanceToEntity(tracked);
+        if (distance > range.getInput()) {
+            // Out of range: still allowed for the buffer window, so briefly stepping out and back
+            // does not restart the cycle.
+            return now - lastAttackAt < trackingBuffer.getInput() && distance <= range.getInput() + 3.0;
+        }
+
+        // Attack mode requires a recent hit; Range mode does not, since it never had one.
+        if (targetMode.getInput() == MODE_ATTACK
+                && now - lastAttackAt > lastAttack.getInput()) {
+            return false;
+        }
+
+        if (pauseOnHurt.isToggled() && tracked.hurtResistantTime > hurtTime.getInput()) {
+            return false;
+        }
+
+        // The core condition: only while they are moving away from us.
+        if (movingAwayOnly.isToggled() && !isMovingAway()) {
+            return false;
+        }
+
+        if (flushWhenCloser.isToggled() && realPositionIsCloser()) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void disengage(long now) {
+        engaged = false;
+        buffer.flush();
+        cooldownUntil = now + (long) cooldown.getInput();
+    }
+
+    /**
+     * True when the target's horizontal velocity points away from the player.
+     *
+     * <p>Dot product of their motion against the direction from us to them: positive means moving
+     * away, negative means closing. Their position deltas are used rather than the difference between
+     * our positions, because a target standing still while we walk backwards is not "moving away".</p>
+     */
+    private boolean isMovingAway() {
+        final double motionX = tracked.posX - tracked.lastTickPosX;
+        final double motionZ = tracked.posZ - tracked.lastTickPosZ;
+
+        if (motionX * motionX + motionZ * motionZ < 1.0E-6) {
+            return false;
+        }
+
+        final double towardsX = tracked.posX - mc.thePlayer.posX;
+        final double towardsZ = tracked.posZ - mc.thePlayer.posZ;
+
+        return motionX * towardsX + motionZ * towardsZ > 0.0;
+    }
+
+    /** True when holding is actively losing distance we could otherwise use. */
+    private boolean realPositionIsCloser() {
+        final double[] real = buffer.estimatePosition(tracked);
+        if (real == null) {
+            return false;
+        }
+
+        final double lagged = mc.thePlayer.getDistanceToEntity(tracked);
+        final double dx = real[0] - mc.thePlayer.posX;
+        final double dy = real[1] - mc.thePlayer.posY;
+        final double dz = real[2] - mc.thePlayer.posZ;
+        final double actual = Math.sqrt(dx * dx + dy * dy + dz * dz);
+
+        return actual < lagged;
+    }
+
+    private long rollLatency() {
+        final int min = (int) minLatency.getInput();
+        final int max = Math.max(min, (int) maxLatency.getInput());
+        return min + (max > min ? random.nextInt(max - min + 1) : 0);
+    }
+
+    // ------------------------------------------------------------------ packet handling
+
+    /**
+     * Netty thread. Only the concurrent queue and the volatile target id are touched.
+     *
+     * <p>A teleport means the server moved the entity outright, so any held rollback is already
+     * wrong: flush it and let the correction through rather than freezing a position the server has
      * abandoned.</p>
      */
     @EventListener(priority = -5)
@@ -109,73 +327,26 @@ public class BackTrack extends Module {
 
         if (event.getPacket() instanceof S18PacketEntityTeleport) {
             buffer.flush();
-            tracked = null;
+            engaged = false;
             return;
         }
 
-        if (buffer.hold(event.getPacket())) {
+        if (EntityPacketDelay.carriesPosition(event.getPacket())) {
+            buffer.hold(event.getPacket());
             event.cancel();
         }
     }
 
-    /** Client thread: drain what is due, and drop the target once they leave reach. */
-    @Override
-    public void onUpdate() {
-        if (!Utils.nullCheck()) {
-            buffer.clear();
-            tracked = null;
-            return;
-        }
-
-        buffer.release(System.currentTimeMillis());
-
-        // Anti-cheat hardening: a backtrack window is only plausible while the gap between what the
-        // client renders and where the server thinks the entity is stays small. Once the accumulated
-        // rollback passes Max offset, flush and re-engage, so the target never rubber-bands a
-        // distance a movement check would call impossible.
-        if (tracked != null) {
-            final double[] real = buffer.estimatePosition(tracked);
-            if (real != null) {
-                final double dx = real[0] - tracked.posX;
-                final double dy = real[1] - tracked.posY;
-                final double dz = real[2] - tracked.posZ;
-
-                if (dx * dx + dy * dy + dz * dz > maxOffset.getInput() * maxOffset.getInput()) {
-                    buffer.flush();
-                    tracked = null;
-                }
-            }
-        }
-
-        if (!onAttackOnly.isToggled() && (tracked == null || tracked.isDead)) {
-            final EntityPlayer nearest = nearestTarget();
-            if (nearest != null) {
-                tracked = nearest;
-                buffer.trackRolling(nearest.getEntityId(), (long) hold.getInput());
-            }
-        }
-
-        if (tracked != null) {
-            final boolean gone = tracked.isDead
-                    || mc.theWorld.getEntityByID(tracked.getEntityId()) == null
-                    || mc.thePlayer.getDistanceToEntity(tracked) > engageRange.getInput() + 2.0;
-
-            if (gone) {
-                buffer.flush();
-                tracked = null;
-            }
-        }
-
-        // Nobody to hold for any more: never leave a packet stuck in the queue.
-        if (tracked == null && !buffer.isIdle()) {
-            buffer.flush();
-        }
-    }
-
-    /** Marks the real position of the target, so the offset from their rendered body is visible. */
+    /**
+     * Offset guard.
+     *
+     * <p>Runs on the tick rather than on the packet, because it needs the estimate and the render
+     * position together. Once the gap exceeds {@code Max offset} the queue is released: a target
+     * that snaps two blocks is ordinary lag, one that snaps six is a movement check waiting to fire.</p>
+     */
     @EventListener
     public void onRender3D(@NotNull Render3DEvent event) {
-        if (!realPosition.isToggled() || tracked == null) {
+        if (!Utils.nullCheck() || tracked == null) {
             return;
         }
 
@@ -184,25 +355,35 @@ public class BackTrack extends Module {
             return;
         }
 
-        Blink.drawBox(new net.minecraft.util.Vec3(real[0], real[1], real[2]));
+        final double dx = real[0] - tracked.posX;
+        final double dy = real[1] - tracked.posY;
+        final double dz = real[2] - tracked.posZ;
+
+        if (dx * dx + dy * dy + dz * dz > maxOffset.getInput() * maxOffset.getInput()) {
+            buffer.flush();
+            engaged = false;
+            return;
+        }
+
+        if (renderServerPos.isToggled()) {
+            Blink.drawBox(new net.minecraft.util.Vec3(real[0], real[1], real[2]));
+        }
     }
 
     @EventListener
     public void onWorldChange(WorldChangeEvent event) {
-        buffer.clear();
-        tracked = null;
+        reset();
     }
 
-    @Override
-    public void onDisable() {
+    private void releaseNow() {
         buffer.flush();
-        tracked = null;
+        engaged = false;
     }
 
-    /** Closest opponent inside engagement range, or null. Teammates are skipped. */
+    /** Closest opponent inside range, or null. Teammates and bots are skipped. */
     private EntityPlayer nearestTarget() {
         EntityPlayer best = null;
-        double bestDistance = engageRange.getInput();
+        double bestDistance = range.getInput();
 
         for (EntityPlayer player : mc.theWorld.playerEntities) {
             if (player == mc.thePlayer || player.isDead || Utils.isTeamMate(player)) {

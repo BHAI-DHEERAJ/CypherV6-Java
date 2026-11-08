@@ -8,9 +8,11 @@ import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.player.Blink;
 import keystrokesmod.module.setting.impl.ButtonSetting;
+import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.backtrack.EntityPacketDelay;
+import net.minecraft.network.play.server.S18PacketEntityTeleport;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -46,12 +48,15 @@ import java.util.List;
  */
 public class Freeze extends Module {
     private final SliderSetting freezeMs;
+    private final ModeSetting mode;
+    private final SliderSetting releasePerTick;
     private final SliderSetting range;
     private final ButtonSetting playersOnly;
     private final ButtonSetting releaseOnMove;
     private final SliderSetting cooldown;
     private final ButtonSetting realPosition;
     private final ButtonSetting hudSize;
+    private final ButtonSetting holdThroughTeleport;
 
     private final EntityPacketDelay buffer = new EntityPacketDelay();
 
@@ -63,7 +68,20 @@ public class Freeze extends Module {
         super("Freeze", category.combat,
                 "Holds every position packet for the player you hit, freezing them in place for a set time.");
 
-        this.registerSetting(freezeMs = new SliderSetting("ms", 4500, 500, 10000, 100, "ms"));
+        // Constructor order is (name, default, min, max, step, tooltip): no unit parameter.
+        this.registerSetting(freezeMs = new SliderSetting("Duration", 4500, 500, 10000, 100,
+                "Length of the freeze window, in ms. Long windows look obviously wrong; 1-2 seconds" +
+                        " is enough to matter without reading as a cheat."));
+        this.registerSetting(mode = new ModeSetting("Mode", new String[]{"Freeze", "Slow"}, 0,
+                "Freeze holds everything until the window ends. Slow lets one packet per tick" +
+                        " through, so the target moves at a crawl instead of stopping dead."));
+        this.registerSetting(releasePerTick = new SliderSetting("Slow rate", 1, 1, 5, 1,
+                "Packets released per tick in Slow mode. One looks like a bad connection; higher" +
+                        " values give a smoother crawl.", () -> mode.getInput() == 1));
+        this.registerSetting(holdThroughTeleport = new ButtonSetting("Hold through teleport", true,
+                "Keep the freeze when the server sends a position correction. A lagging player" +
+                        " produces one almost immediately, and cancelling on it means the freeze never" +
+                        " runs its window."));
         this.registerSetting(range = new SliderSetting("Range", 6.0, 3.0, 16.0, 0.5, "blocks"));
         this.registerSetting(playersOnly = new ButtonSetting("Players only", false,
                 "Freeze players only. Off also freezes mobs, which is useful for testing the module."));
@@ -128,6 +146,16 @@ public class Freeze extends Module {
         // the end of the window instead of cancelling it. The delta estimate resets itself because
         // accumulate() treats a teleport as absolute.
 
+        // A teleport is the server correcting the entity outright, and on most anticheats it is the
+        // correction a lagging player produces. Ending the freeze here meant the very first
+        // correction cancelled it, which is why the target kept moving. When Hold through teleport
+        // is on it is queued like any other position packet, so the correction still lands — just at
+        // the end of the window instead of cancelling it.
+        if (event.getPacket() instanceof S18PacketEntityTeleport && !holdThroughTeleport.isToggled()) {
+            stop();
+            return;
+        }
+
         if (buffer.hold(event.getPacket())) {
             event.cancel();
         }
@@ -155,6 +183,18 @@ public class Freeze extends Module {
             buffer.clear();
             frozen = null;
             return;
+        }
+
+        // Slow mode: instead of holding everything until the window ends, let a few packets through
+        // each tick so the target crawls rather than stopping dead. Running this before the buffer's
+        // own release keeps the ordering: the buffer will still flush everything when the window
+        // ends, so nothing is stranded.
+        if (mode.getInput() == 1 && !buffer.isIdle()) {
+            for (int i = 0; i < (int) releasePerTick.getInput(); i++) {
+                if (!buffer.releaseOne()) {
+                    break;
+                }
+            }
         }
 
         final long now = System.currentTimeMillis();
@@ -243,6 +283,8 @@ public class Freeze extends Module {
         frozen = target;
         freezeStarted = System.currentTimeMillis();
         buffer.trackFrozen(target.getEntityId(), (long) freezeMs.getInput());
+        // The buffer's own window handles the hard freeze; Slow mode needs the module to let a few
+        // packets through each tick, which is done in onUpdate rather than in the buffer.
     }
 
     /** Ends the freeze and lets everything through in the order it arrived. */

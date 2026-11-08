@@ -286,6 +286,24 @@ public final class EntityPacketDelay {
         return released;
     }
 
+    /**
+     * Replays exactly one queued packet, regardless of its deadline.
+     *
+     * <p>Used by Freeze's Slow mode, which wants the entity to crawl rather than stop: the buffer
+     * deliberately releases nothing during a freeze window, so the module has to drain it by hand.
+     * Returns false when the queue is empty, so callers can stop looping.</p>
+     */
+    public boolean releaseOne() {
+        final TimedPacket head = queue.poll();
+        if (head == null) {
+            return false;
+        }
+
+        PacketUtils.receivePacket(head.getPacket());
+        pendingX = pendingY = pendingZ = 0.0D;
+        return true;
+    }
+
     /** Replays and drops everything. Client thread only. */
     public void flush() {
         TimedPacket timed;
