@@ -62,8 +62,9 @@ public class NametagsLB extends Module {
         this.registerSetting(glassTag = new ButtonSetting("Glass tag", true,
                 "Layered translucent plate with a highlight along the top edge and an accent hairline," +
                         " so the tag reads as glass rather than a flat black box."));
-        this.registerSetting(glassTint = new SliderSetting("Glass strength", 55, 0, 100, 5, "%",
-                "How much of the tag is glass. Lower is clearer, higher is closer to solid black.",
+        // (name, default, min, max, step, tooltip, visibleWhen) — no unit parameter.
+        this.registerSetting(glassTint = new SliderSetting("Glass strength", 55, 0, 100, 5,
+                "Percent of the tag that is glass. Lower is clearer, higher is closer to solid black.",
                 glassTag::isToggled));
         this.registerSetting(blackBackground = new ButtonSetting("Black background", true,
                 "Near-black backing plate so the tag stays readable against any terrain."));

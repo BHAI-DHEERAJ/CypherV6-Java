@@ -88,17 +88,19 @@ public class DelayKB extends Module {
         super("DelayKB", category.combat,
                 "Holds your own movement back so the server reacts to where you were a moment ago.");
 
-        this.registerSetting(delay = new SliderSetting("Delay", 200, 50, 500, 10, "ms",
-                "How long a packet waits. Past ~250ms the desync is more useful to opponents than to" +
-                        " you, and the backlog gets harder to hide."));
+        // Constructor order is (name, default, min, max, step, tooltip): there is no unit parameter,
+        // so a unit string here would be read as the tooltip.
+        this.registerSetting(delay = new SliderSetting("Delay", 200, 50, 500, 10,
+                "How long a packet waits, in ms. Past ~250ms the desync is more useful to opponents" +
+                        " than to you, and the backlog gets harder to hide."));
 
         this.registerSetting(pacing = new ModeSetting("Pacing", new String[]{"Vanilla rate", "Half rate", "Burst"}, 0,
                 "Vanilla rate releases one packet per tick, which is what a normal client looks like." +
                         " Half rate halves the packet count, hiding the delay but losing movement." +
                         " Burst drains everything at once — the fastest and the most obvious."));
 
-        this.registerSetting(catchUp = new SliderSetting("Catch-up", 0.1, 0.0, 0.6, 0.01, "blocks",
-                "How far a released position may move toward your real one per packet. Smaller values" +
+        this.registerSetting(catchUp = new SliderSetting("Catch-up", 0.1, 0.0, 0.6, 0.01,
+                "Blocks a released position may move toward your real one per packet. Smaller values" +
                         " are safer and take longer to close a gap; 0 replays the stale position exactly."));
 
         this.registerSetting(maxQueue = new SliderSetting("Max queued", 20, 4, 100, 1,
