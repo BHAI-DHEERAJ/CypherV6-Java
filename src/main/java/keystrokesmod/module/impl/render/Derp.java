@@ -1,22 +1,33 @@
 package keystrokesmod.module.impl.render;
 
+import keystrokesmod.event.player.PreMotionEvent;
+import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
+import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import net.minecraft.client.model.ModelBiped;
 import net.minecraft.entity.Entity;
+import net.minecraft.util.MathHelper;
 import org.jetbrains.annotations.NotNull;
 
 /**
  * Poses the player model in ways the animation code would never produce on its own.
  *
- * <h3>Built to be watched, not to hide</h3>
+ * <h3>Client-side by default, server-side on request</h3>
  *
- * <p>This is deliberately, entirely visual. Nothing here touches rotation packets, movement, or
- * anything else the server can see, so there is nothing to flag it for — there is nothing to send.
- * What it <i>is</i> visible in is anyone spectating or recording you, which is the point: it is a
- * toy, and the fun comes from other players seeing it.</p>
+ * <p>The poses are applied to the model, which only you and anyone spectating can see. The
+ * <b>Send to server</b> setting goes further: it writes the pose into the rotation that is actually
+ * sent, so the server's idea of where you are looking turns with it and other players see the pose
+ * as real movement.</p>
+ *
+ * <p>That toggle is off by default and is worth being blunt about. Writing a spinning yaw into your
+ * packets is a rotation a person could not produce, and any server running rotation checks will
+ * flag it — not eventually, on the first spin. It also puts your aim and your sent looking direction
+ * out of step, which is what movement checks compare. It is here because it was asked for, and it is
+ * a real feature rather than a broken one, but turning it on is choosing to be obvious on purpose.
+ * With it off, nothing leaves the client.</p>
  *
  * <h3>Why the model and not the camera</h3>
  *
@@ -70,6 +81,7 @@ public class Derp extends Module {
     private final ModeSetting mode;
     private final SliderSetting speed;
     private final SliderSetting amount;
+    private final ButtonSetting sendToServer;
 
     /** Seconds since the module was enabled, advanced on the tick. */
     private float phase;
@@ -90,6 +102,11 @@ public class Derp extends Module {
         this.registerSetting(amount = new SliderSetting("Amount", 1.0, 0.1, 2.0, 0.1,
                 "Multiplier on how far the pose bends. Above 1 exaggerates it past anything a normal" +
                         " animation produces."));
+
+        this.registerSetting(sendToServer = new ButtonSetting("Send to server", false,
+                "Writes the pose into the rotation that is actually sent, so the server sees it too." +
+                        " Off by default: a spinning yaw is a rotation no person could produce, and" +
+                        " any server with rotation checks will flag it immediately."));
     }
 
     @Override
@@ -242,5 +259,72 @@ public class Derp extends Module {
             default:
                 break;
         }
+    }
+
+    /**
+     * Sends the pose to the server as a rotation.
+     *
+     * <p>Priority -5, i.e. early in the handler order, on purpose. Every aura in the client sets the
+     * same yaw later in that order, and aim has to win: a module that overwrote an aura's rotation
+     * would silently break its hit registration. Running first means Derp is cosmetic when it
+     * conflicts and functional when it does not.</p>
+     *
+     * <p>Setting the yaw through the event rather than writing {@code mc.thePlayer.rotationYaw} also
+     * drives the rendered head, so the model you see matches what the server is being told — the
+     * pose does not look like a lie from your own point of view.</p>
+     */
+    @EventListener(priority = -5)
+    public void onPreMotion(@NotNull PreMotionEvent event) {
+        if (!Utils.nullCheck() || !sendToServer.isToggled()) {
+            return;
+        }
+
+        final float scale = (float) amount.getInput();
+
+        // Same clock as the model, so the pose and the sent rotation do not drift apart.
+        final float time = phase;
+        final int modeIndex = (int) mode.getInput();
+
+        final float baseYaw = event.getYaw();
+        final float basePitch = event.getPitch();
+
+        float yaw = baseYaw;
+        float pitch = basePitch;
+
+        switch (modeIndex) {
+            case MODE_SPIN:
+                // The pose itself: the body turns where it stands, so the sent yaw does the same.
+                yaw = baseYaw + time * 360f;
+                break;
+
+            case MODE_HEADBANG:
+                pitch = basePitch + (float) Math.sin(time * HEADBANG_HZ * TWO_PI) * 45f * scale;
+                break;
+
+            case MODE_YES:
+                pitch = basePitch + (float) Math.sin(time * 5f) * 30f * scale;
+                break;
+
+            case MODE_NO:
+                yaw = baseYaw + (float) Math.sin(time * 5f) * 40f * scale;
+                break;
+
+            case MODE_TWERK:
+                // A slow bob in time with the hips; there is no yaw component to this one.
+                pitch = basePitch + (float) Math.sin(time * TWERK_HZ * TWO_PI) * 12f * scale;
+                break;
+
+            default:
+                // Limb-only poses have no rotation to send. A slow drift is the least dishonest
+                // thing to do here: it reads as the player idly looking around rather than as a
+                // pose, and it is small enough not to throw off movement checks by itself.
+                yaw = baseYaw + (float) Math.sin(time * 0.8f) * 10f * scale;
+                pitch = basePitch + (float) Math.sin(time * 0.6f) * 5f * scale;
+                break;
+        }
+
+        event.setYaw(MathHelper.wrapAngleTo180_float(yaw));
+        // Vanilla clamps pitch to straight down..straight up; anything outside is rejected outright.
+        event.setPitch(Utils.limit(pitch, -90f, 90f));
     }
 }
