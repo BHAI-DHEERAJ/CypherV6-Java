@@ -89,6 +89,10 @@ public class BackTrack extends Module {
         super("BackTrack", category.combat,
                 "Lags an opponent's position while they back away, so your hits still reach them.");
 
+        // Registered first: the Chance setting below uses it in a visibility lambda, and a lambda
+        // cannot capture a field that javac has not yet proved assigned.
+        this.registerSetting(targetMode = new ModeSetting("Target", new String[]{"Attack", "Range"}, MODE_ATTACK,
+                "Attack tracks whoever you hit. Range tracks the nearest opponent each tick."));
         this.registerSetting(range = new SliderSetting("Range", 6.0, 3.0, 16.0, 0.5,
                 "Targets further than this are ignored; lagging someone out of reach gains nothing."));
         this.registerSetting(minLatency = new SliderSetting("Min latency", 100, 0, 500, 10,
@@ -122,8 +126,6 @@ public class BackTrack extends Module {
                 "Blocks of drift allowed before the queue is released. Past this the target would" +
                         " rubber-band a distance a movement check would call impossible."));
 
-        this.registerSetting(targetMode = new ModeSetting("Target", new String[]{"Attack", "Range"}, MODE_ATTACK,
-                "Attack tracks whoever you hit. Range tracks the nearest opponent each tick."));
         this.registerSetting(renderServerPos = new ButtonSetting("Render server pos", true,
                 "Draws where the server believes the target is, so the gap is visible."));
         this.registerSetting(showHeld = new ButtonSetting("HUD size", true,
