@@ -9,7 +9,6 @@ import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.PacketUtils;
 import keystrokesmod.utility.Utils;
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.network.Packet;
@@ -349,7 +348,9 @@ public class KnockbackDelay extends Module {
             return false;
         }
 
-        final Entity target = mouseOver.entityHit;
+        // Held as EntityLivingBase, not Entity: deathTime lives on the living class, and a dead
+        // entity is exactly the case that must not count as a target.
+        final EntityLivingBase target = (EntityLivingBase) mouseOver.entityHit;
         if (target == mc.thePlayer || target.isDead || target.deathTime != 0) {
             return false;
         }
