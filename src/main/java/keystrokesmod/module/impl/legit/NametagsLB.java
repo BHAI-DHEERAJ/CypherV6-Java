@@ -37,7 +37,9 @@ public class NametagsLB extends Module {
     private final ButtonSetting teamColor;
     private final ButtonSetting hudDisplay;
     private final ButtonSetting curved;
+    private final ButtonSetting glassTag;
     private final ButtonSetting blackBackground;
+    private final SliderSetting glassTint;
     private final SliderSetting backgroundAlpha;
     private final ModeSetting fontMode;
     private final ButtonSetting healthBar;
@@ -57,6 +59,12 @@ public class NametagsLB extends Module {
         this.registerSetting(hudDisplay = new ButtonSetting("HUD display", false, "Shows the held item and armor above the nametag."));
         this.registerSetting(curved = new ButtonSetting("Curved tag", true,
                 "Rounded pill behind the name instead of a hard rectangle."));
+        this.registerSetting(glassTag = new ButtonSetting("Glass tag", true,
+                "Layered translucent plate with a highlight along the top edge and an accent hairline," +
+                        " so the tag reads as glass rather than a flat black box."));
+        this.registerSetting(glassTint = new SliderSetting("Glass strength", 55, 0, 100, 5, "%",
+                "How much of the tag is glass. Lower is clearer, higher is closer to solid black.",
+                glassTag::isToggled));
         this.registerSetting(blackBackground = new ButtonSetting("Black background", true,
                 "Near-black backing plate so the tag stays readable against any terrain."));
         this.registerSetting(backgroundAlpha = new SliderSetting("Background alpha", 200, 0, 255, 5, "",
@@ -177,7 +185,29 @@ public class NametagsLB extends Module {
                     ? new Color(8, 9, 12, alpha)
                     : new Color(0, 0, 0, alpha);
 
-            if (curved.isToggled()) {
+            if (glassTag.isToggled()) {
+                // Glass is built from layers, because a nametag is drawn in world space over the
+                // scene: there is no framebuffer to blur here, so the effect comes from a dark
+                // translucent body, a lighter top band (the highlight a pane catches), and a bright
+                // hairline edge. Stacking them is what separates glass from a black rectangle.
+                final float glass = (float) (glassTint.getInput() / 100.0);
+                // Vanilla caps this quad at ~180 alpha; beyond that it is indistinguishable from
+                // solid black and the text contrast stops improving.
+                final int bodyAlpha = Math.min(215, (int) (alpha * (0.45f + glass * 0.55f)));
+
+                RRectUtils.drawRound(left, top, width, height, 2f,
+                        new Color(10, 12, 18, bodyAlpha));
+
+                // Top half-band: the reflection. Kept at half height so it never reaches the text
+                // baseline and does not compete with the health bar on the bottom edge.
+                RRectUtils.drawRound(left + 0.4f, top + 0.35f, width - 0.8f, height * 0.45f, 1.8f,
+                        Glass.withAlpha(Color.WHITE, 8 + (int) (18 * glass)));
+
+                // Outer hairline: white for the glass edge, tinted where the client accent reads.
+                RRectUtils.drawRoundOutline(left, top, width, height, 2f, 0.3,
+                        Glass.withAlpha(Color.WHITE, 6),
+                        Glass.withAlpha(new Color(Glass.accentAt(0), true), 110));
+            } else if (curved.isToggled()) {
                 // Rounded pill, with an accent hairline so it reads as part of the client rather
                 // than a plain black box floating over the world.
                 RRectUtils.drawRound(left, top, width, height, 2f, fill);
