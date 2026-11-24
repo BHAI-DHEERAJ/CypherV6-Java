@@ -942,7 +942,7 @@ RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
 **render (12)** — EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info, ItemESP,
 ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
 
-**movement (3)** — BHop, SafewalkLB, ToggleSprint
+**movement (4)** — BHop, SafewalkLB, SprintLB, ToggleSprint
 
 **player (1)** — AutoMine
 
@@ -1165,6 +1165,22 @@ then taps either the opposing strafe key or the strongest opposing movement key.
 turn the camera and, by default, only acts while the player already has a movement key held.
 
 Using ordinary key inputs does not mean a server permits these assists; check that server's rules.
+
+### `SprintLB`
+
+Sprints by holding the sprint key, not by setting the sprint flag. The difference is the whole point:
+`isSprinting()` is what `onUpdateWalkingPlayer` turns into a `START_SPRINTING` entity action, so
+a module that forces the flag produces sprint behaviour no key press ever produced, and one that keeps
+clearing it produces a stop/start pattern no hand produces either. `SprintLB` decides each tick whether
+a player holding sprint would be sprinting — vanilla's own food, blindness and forward-input rules,
+then its own ground/air/sneak/item switches — and holds the binding when they would. Vanilla's sprint
+path then runs untouched, and the module writes no packets at all.
+
+It re-asserts the press every tick because `ToggleSprint`, `WTap` and `VelocityLB` drive the same
+binding, and it restores the real hardware state on release rather than a blanket false, so a manual
+sprint survives the toggle. The settings (`While on ground`, `While in air`, `While sneaking`,
+`While using item`, `Only while moving`) only decide when the key stays down; none of them force a
+state vanilla has refused, because that is the pattern this module exists to avoid.
 
 ### `WTap`
 
