@@ -942,7 +942,7 @@ RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
 **render (13)** — ArmorStandChams, EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info,
 ItemESP, ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
 
-**movement (4)** — BHop, SafewalkLB, SprintLB, ToggleSprint
+**movement (5)** — BHop, Phase, SafewalkLB, SprintLB, ToggleSprint
 
 **player (1)** — AutoMine
 
@@ -1165,6 +1165,28 @@ then taps either the opposing strafe key or the strongest opposing movement key.
 turn the camera and, by default, only acts while the player already has a movement key held.
 
 Using ordinary key inputs does not mean a server permits these assists; check that server's rules.
+
+### `Phase`
+
+Walks through solid blocks. 1.8.9 makes that awkward: `noClip` is a public field on `Entity` and
+`moveEntity` honours it by moving the bounding box with no collision test at all, but
+`EntityPlayer.onUpdate` opens with `this.noClip = this.isSpectator()` **every tick**, so a value set
+once and forgotten is gone before movement is considered. The window that reset leaves open is the
+one used here — `PreMoveEvent` is posted at the head of `moveEntityWithHeading`, which is after the
+reset and upstream of the `moveEntity` call in every branch of that method, and `MoveEvent` wraps the
+displacement itself. The flag is raised in both, and once more on `PreUpdateEvent` for the ticks where
+no movement hook fires at all because the player is standing still inside a wall.
+
+Nothing is teleported and no packet is rewritten: the client integrates with vanilla's own
+collision-free path, so the position it sends is the position it has. `Gravity` is on by default
+because `noClip` skips collision and nothing else — walking off a ledge still drops, and the void
+still kills. Turning it off holds height instead, which is the one setting that turns this into a fly
+module, so it is not the default.
+
+`Vclip` is the fallback for servers where touching the movement path is not worth it: one vertical
+teleport of `Clip distance` blocks per enable, rather than a repeated one, since repeating it every
+tick would just be a vertical fly. It is honest about being visible in the packet stream — it is the
+mode that does not depend on a tick-order assumption holding somewhere out of sight.
 
 ### `SprintLB`
 
