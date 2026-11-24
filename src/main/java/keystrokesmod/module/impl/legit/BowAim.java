@@ -1,6 +1,7 @@
 package keystrokesmod.module.impl.legit;
 
 import keystrokesmod.event.player.PreUpdateEvent;
+import keystrokesmod.event.render.Render3DEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.other.anticheats.utils.world.PlayerRotation;
@@ -13,6 +14,7 @@ import keystrokesmod.script.classes.Vec3;
 import keystrokesmod.utility.RotationUtils;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.aim.AimSimulator;
+import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.enchantment.Enchantment;
@@ -24,6 +26,7 @@ import net.minecraft.item.ItemBow;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +49,12 @@ import java.util.List;
  * path {@code RightSpamLB} uses, rather than a second private right-click implementation.
  * {@code RightSpamLB} stands down while this module manages bow use, because two modules toggling
  * {@code keyBindUseItem} in the same tick can interrupt or cancel the draw.</p>
+ *
+ * <p>{@code Preview} draws that solved arc. It is not a second simulation: {@link #fly} is the same
+ * flight model {@link #solvePitch} searches with, run once more with a vertex list attached, so the
+ * line on screen cannot describe a different shot from the one the solver picked. The line is green
+ * when the arc terminates inside the target's box and amber when nothing lands, which is the only
+ * thing worth reading off it: a long shot that clears a wall by a block still misses.</p>
  */
 public class BowAim extends Module {
 
@@ -62,8 +71,19 @@ public class BowAim extends Module {
     private static final int MAX_FLIGHT_STEPS = 200;
     /** Ticks to wait for the use key to land before assuming the draw will not start. */
     private static final int PRESS_GRACE_TICKS = 3;
+    /** Points kept for the preview arc. Past this the line is longer than any useful shot. */
+    private static final int MAX_PREVIEW_POINTS = 80;
+
+    /** Target ranking: closest by distance, or closest to where the crosshair already is. */
+    private static final int TARGET_NEAREST = 0;
+    private static final int TARGET_CROSSHAIR = 1;
+
+    /** Green when the solved arc ends on the target's box, amber when it only flies past. */
+    private static final int PREVIEW_HIT = 0xFF55E07A;
+    private static final int PREVIEW_MISS = 0xFFE0A855;
 
     private final ModeSetting mode;
+    private final ModeSetting targetMode;
     private final ButtonSetting attack;
     private final ButtonSetting autoCharge;
     private final ButtonSetting switchBow;
@@ -90,12 +110,20 @@ public class BowAim extends Module {
     private final ButtonSetting ignoreFriends;
     private final ButtonSetting ignoreBots;
 
+    private final ButtonSetting preview;
+    private final SliderSetting previewWidth;
+
     private final ButtonSetting rememberMurderer;
 
     private final List<EntityPlayer> knownMurderers = new ArrayList<>();
 
     /** Whichever instance is currently enabled, so {@code RightSpamLB} can stand down for us. */
     private static BowAim active;
+
+    /** World-space points of the arc the last tick solved for, in flight order. */
+    private final List<Vec3> previewPoints = new ArrayList<>();
+    /** Whether that arc actually terminates on the target's box. */
+    private boolean previewConnects;
 
     /** Ticks the bow has actually been drawn for, or -1 when it is not drawn. */
     private int drawTicks = -1;
@@ -124,6 +152,9 @@ public class BowAim extends Module {
                 "Solves the bow arc, draws further for longer shots, and lets go at the target.");
 
         this.registerSetting(mode = new ModeSetting("Mode", new String[]{"Normal", "Murderer hit"}, MODE_NORMAL));
+        this.registerSetting(targetMode = new ModeSetting("Target", new String[]{"Nearest", "Crosshair"}, TARGET_NEAREST,
+                "Nearest picks the closest valid enemy. Crosshair picks whichever one your view is" +
+                        " already closest to, which turns the head less and so looks calmer."));
         this.registerSetting(attack = new ButtonSetting("Attack", true,
                 "Automatically draws and releases an arrow at the target. Off only aims."));
         this.registerSetting(autoCharge = new ButtonSetting("Auto charge", true,
@@ -165,6 +196,12 @@ public class BowAim extends Module {
         this.registerSetting(ignoreFriends = new ButtonSetting("Ignore friends", true));
         this.registerSetting(ignoreBots = new ButtonSetting("Ignore bots", true));
 
+        this.registerSetting(preview = new ButtonSetting("Preview", true,
+                "Draws the solved flight path before the arrow is released, so the arc can be" +
+                        " checked against the target rather than trusted."));
+        this.registerSetting(previewWidth = new SliderSetting("Preview width", 2.0, 1.0, 6.0, 0.5,
+                "Line width of the preview arc.", preview::isToggled));
+
         this.registerSetting(rememberMurderer = new ButtonSetting("Remember murderer", true,
                 new ModeOnly(mode, MODE_MURDERER),
                 "Keeps aiming at them after they put the blade away."));
@@ -199,6 +236,7 @@ public class BowAim extends Module {
     @EventListener
     public void onPreUpdate(PreUpdateEvent event) {
         if (!Utils.nullCheck() || mc.currentScreen != null || mc.thePlayer.deathTime != 0) {
+            this.previewPoints.clear();
             releaseIfDrawing();
             return;
         }
@@ -215,6 +253,8 @@ public class BowAim extends Module {
                 }
             }
             if (!holdingBow()) {
+                // No bow in hand means no shot, so the arc from the last one is not shown.
+                this.previewPoints.clear();
                 releaseIfDrawing();
                 return;
             }
@@ -222,6 +262,7 @@ public class BowAim extends Module {
 
         EntityLivingBase target = findTarget();
         if (target == null) {
+            this.previewPoints.clear();
             releaseIfDrawing();
             return;
         }
@@ -231,6 +272,7 @@ public class BowAim extends Module {
         Vec3 aimPoint = targetPos(target, distance);
         float yaw = PlayerRotation.getYaw(aimPoint);
         float pitch = solvePitch(target, yaw, aimPoint);
+        updatePreview(target, aimPoint, yaw, pitch);
 
         mc.thePlayer.rotationYaw = (float) AimSimulator.rotMove(yaw, mc.thePlayer.rotationYaw,
                 (float) aimSpeed.getInput());
@@ -354,11 +396,7 @@ public class BowAim extends Module {
         }
 
         net.minecraft.util.Vec3 eye = mc.thePlayer.getPositionEyes(1.0F);
-        double expand = hitboxExpand.getInput();
-        double leadY = predictedTarget.y - (target.posY + target.getEyeHeight() * 0.9D);
-        AxisAlignedBB box = target.getEntityBoundingBox().offset(
-                predictedTarget.x - target.posX, leadY, predictedTarget.z - target.posZ)
-                .expand(expand, expand, expand);
+        AxisAlignedBB box = aimBox(target, predictedTarget);
 
         float bestPitch = 0.0F;
         double bestMiss = Double.MAX_VALUE;
@@ -389,6 +427,20 @@ public class BowAim extends Module {
     }
 
     /**
+     * The target's box moved to where it will be when the arrow arrives, plus the tolerance.
+     *
+     * <p>Shared with the preview so the line ends on exactly the box the pitch was solved against;
+     * a preview built from the present position would read as a miss on every lead.</p>
+     */
+    private AxisAlignedBB aimBox(EntityLivingBase target, Vec3 predictedTarget) {
+        double expand = hitboxExpand.getInput();
+        double leadY = predictedTarget.y - (target.posY + target.getEyeHeight() * 0.9D);
+        return target.getEntityBoundingBox().offset(
+                predictedTarget.x - target.posX, leadY, predictedTarget.z - target.posZ)
+                .expand(expand, expand, expand);
+    }
+
+    /**
      * Flies a virtual arrow and reports how close it got to {@code box}, or 0.0 on a hit.
      *
      * <p>Per tick the arrow advances by its current motion, then applies the vanilla {@code 0.99}
@@ -397,6 +449,21 @@ public class BowAim extends Module {
      */
     private double simulate(net.minecraft.util.Vec3 eye, float yaw, float pitch, double speed,
                             AxisAlignedBB box) {
+        return fly(eye, yaw, pitch, speed, box, null);
+    }
+
+    /**
+     * The flight model itself, shared by the pitch solver and the preview.
+     *
+     * <p>When {@code path} is non-null every position the arrow occupies is appended to it, starting
+     * at the launch point, so the preview is a recording of this exact flight rather than a second
+     * approximation of it. The recording is capped at {@link #MAX_PREVIEW_POINTS} because a shot
+     * that never lands is not worth drawing in full.</p>
+     *
+     * @return distance from the closest approach to {@code box}, or 0.0 if the arrow entered it
+     */
+    private double fly(net.minecraft.util.Vec3 eye, float yaw, float pitch, double speed,
+                       AxisAlignedBB box, List<Vec3> path) {
         net.minecraft.util.Vec3 dir = RotationUtils.getVectorForRotation(pitch, yaw);
 
         double px = eye.xCoord;
@@ -406,11 +473,21 @@ public class BowAim extends Module {
         double my = dir.yCoord * speed;
         double mz = dir.zCoord * speed;
 
+        if (path != null) {
+            path.add(new Vec3(px, py, pz));
+        }
+
         double best = Double.MAX_VALUE;
         for (int step = 0; step < MAX_FLIGHT_STEPS; step++) {
             double nx = px + mx;
             double ny = py + my;
             double nz = pz + mz;
+
+            // Recorded before the hit test so the last segment reaches the box instead of stopping
+            // an arrow-length short of it, which is what makes a green line look like a near miss.
+            if (path != null && path.size() < MAX_PREVIEW_POINTS) {
+                path.add(new Vec3(nx, ny, nz));
+            }
 
             if (segmentIntersectsBox(box, px, py, pz, nx, ny, nz)) {
                 return 0.0D;
@@ -432,6 +509,115 @@ public class BowAim extends Module {
             }
         }
         return best;
+    }
+
+    /**
+     * Re-runs the solved shot with the recorder attached, for the on-screen arc.
+     *
+     * <p>Uses the same charge the solver used, so the preview and the release condition agree: the
+     * arrow is only let go once the head is within {@code Release accuracy} of the pitch this arc
+     * was drawn from.</p>
+     */
+    private void updatePreview(EntityLivingBase target, Vec3 predictedTarget, float yaw, float pitch) {
+        this.previewPoints.clear();
+        if (!preview.isToggled()) {
+            return;
+        }
+
+        double speed = chargePower(this.lastCharge) * arrowSpeed.getInput();
+        if (speed <= 0.0D) {
+            return;
+        }
+
+        net.minecraft.util.Vec3 eye = mc.thePlayer.getPositionEyes(1.0F);
+        double miss = fly(eye, yaw, pitch, speed, aimBox(target, predictedTarget), this.previewPoints);
+        this.previewConnects = miss <= 0.0D;
+    }
+
+    /**
+     * Draws the arc the solver settled on, and marks where it stops.
+     *
+     * <p>Depth test off, like {@code Trajectories}, so the line stays readable past the tip of the
+     * bow; the state is put back afterwards because the 3D pass continues with other modules
+     * drawing after this one.</p>
+     */
+    @EventListener
+    public void onRender3D(Render3DEvent event) {
+        if (this.previewPoints.isEmpty() || !preview.isToggled()) {
+            return;
+        }
+
+        int color = this.previewConnects ? PREVIEW_HIT : PREVIEW_MISS;
+        double viewerX = mc.getRenderManager().viewerPosX;
+        double viewerY = mc.getRenderManager().viewerPosY;
+        double viewerZ = mc.getRenderManager().viewerPosZ;
+
+        GlStateManager.pushMatrix();
+        GL11.glDisable(GL11.GL_TEXTURE_2D);
+        GL11.glEnable(GL11.GL_BLEND);
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(false);
+        GL11.glEnable(GL11.GL_LINE_SMOOTH);
+        GL11.glHint(GL11.GL_LINE_SMOOTH_HINT, GL11.GL_NICEST);
+        GL11.glLineWidth((float) previewWidth.getInput());
+        GL11.glColor4f(
+                (color >> 16 & 0xFF) / 255.0F,
+                (color >> 8 & 0xFF) / 255.0F,
+                (color & 0xFF) / 255.0F,
+                (color >> 24 & 0xFF) / 255.0F);
+
+        GL11.glBegin(GL11.GL_LINE_STRIP);
+        for (Vec3 point : this.previewPoints) {
+            GL11.glVertex3d(point.x - viewerX, point.y - viewerY, point.z - viewerZ);
+        }
+        GL11.glEnd();
+
+        Vec3 end = this.previewPoints.get(this.previewPoints.size() - 1);
+        drawMarker(end.x - viewerX, end.y - viewerY, end.z - viewerZ);
+
+        GL11.glLineWidth(1.0F);
+        GL11.glDisable(GL11.GL_LINE_SMOOTH);
+        GL11.glEnable(GL11.GL_DEPTH_TEST);
+        GL11.glDepthMask(true);
+        GL11.glEnable(GL11.GL_TEXTURE_2D);
+        GL11.glDisable(GL11.GL_BLEND);
+        GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
+        GlStateManager.popMatrix();
+    }
+
+    /** A small cube where the arc stops, so the landing point reads as a place and not a taper. */
+    private static void drawMarker(double x, double y, double z) {
+        double s = 0.15D;
+        double minX = x - s;
+        double minY = y - s;
+        double minZ = z - s;
+        double maxX = x + s;
+        double maxY = y + s;
+        double maxZ = z + s;
+
+        GL11.glBegin(GL11.GL_LINES);
+        edge(minX, minY, minZ, maxX, minY, minZ);
+        edge(maxX, minY, minZ, maxX, minY, maxZ);
+        edge(maxX, minY, maxZ, minX, minY, maxZ);
+        edge(minX, minY, maxZ, minX, minY, minZ);
+
+        edge(minX, maxY, minZ, maxX, maxY, minZ);
+        edge(maxX, maxY, minZ, maxX, maxY, maxZ);
+        edge(maxX, maxY, maxZ, minX, maxY, maxZ);
+        edge(minX, maxY, maxZ, minX, maxY, minZ);
+
+        edge(minX, minY, minZ, minX, maxY, minZ);
+        edge(maxX, minY, minZ, maxX, maxY, minZ);
+        edge(maxX, minY, maxZ, maxX, maxY, maxZ);
+        edge(minX, minY, maxZ, minX, maxY, maxZ);
+        GL11.glEnd();
+    }
+
+    /** One marker edge. Caller brackets this with {@code glBegin(GL_LINES)}/{@code glEnd}. */
+    private static void edge(double x1, double y1, double z1, double x2, double y2, double z2) {
+        GL11.glVertex3d(x1, y1, z1);
+        GL11.glVertex3d(x2, y2, z2);
     }
 
     /** Slab intersection test for the whole arrow movement segment, with no per-step allocations. */
@@ -528,7 +714,15 @@ public class BowAim extends Module {
                 continue;
             }
 
-            if (angle < bestAngle || (angle == bestAngle && distance < bestDistance)) {
+            if (targetMode.getInput() == TARGET_NEAREST) {
+                // Distance first, and angle only breaks a tie: the nearest enemy is the one the
+                // request names, and a shot at it needs the least lead and the least arc.
+                if (distance < bestDistance || (distance == bestDistance && angle < bestAngle)) {
+                    bestAngle = angle;
+                    bestDistance = distance;
+                    best = candidate;
+                }
+            } else if (angle < bestAngle || (angle == bestAngle && distance < bestDistance)) {
                 bestAngle = angle;
                 bestDistance = distance;
                 best = candidate;
@@ -649,5 +843,7 @@ public class BowAim extends Module {
         this.nextShot = 0L;
         this.startedDraw = false;
         this.knownMurderers.clear();
+        this.previewPoints.clear();
+        this.previewConnects = false;
     }
 }

@@ -1065,11 +1065,29 @@ target range, placement range, and both slot numbers are configurable.
 
 ### `BowAim`
 
+BowAim aims the bow rather than the crosshair: the arrow drops after it leaves the bow, and the drop
+grows with distance, so pointing straight at a target misses by more the further away it is. Instead
+of that it searches for the pitch whose simulated flight actually passes through the target's
+hitbox — coarse one-degree steps from 89° down to −29°, then a tenth-of-a-degree refine around the
+closest miss — flying a virtual arrow with vanilla's `0.99` drag and `-0.05` gravity and testing the
+whole movement segment so a fast arrow cannot tunnel through a narrow hitbox. The draw is scaled to
+the same problem: a longer shot gets a longer draw between `Min charge` and `Max charge`, because a
+weak arrow sags into the ground before it arrives. Movement is led by the estimated flight time, and
+the shot is released only once the head is within `Release accuracy` degrees of the solution. `Target`
+picks either the nearest valid enemy or whichever one the crosshair is already closest to.
+
 With `Attack` enabled (the default), BowAim waits for the bow's actual charge time, then releases the
 use key so vanilla fires the arrow. It accounts for the game's remaining-use-time counter, observes
 the shot delay, and does not try to auto-fire without arrows unless in creative mode or using Infinity. Turn `Attack`
 off for aim-only mode and manual firing. `RightSpamLB` stands down while BowAim manages a bow so its
 clicks cannot cancel a charge.
+
+`Preview` draws the arc that was solved, before the arrow is released. It is not a second
+simulation: the same flight model the solver searches with is run once more with a vertex list
+attached, so the line cannot describe a different shot from the one that will be taken, and it is
+green when that arc ends inside the target's box and amber when nothing lands. `Trajectories` draws
+the flight of whatever is held down the camera's angle; this draws the angle the module will
+actually use, which on a fully solved long shot is well above where the bow is pointing.
 
 ### `AuraLB`
 
