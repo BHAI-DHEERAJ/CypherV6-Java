@@ -939,8 +939,8 @@ search box in the click GUI still finds everything. Four modules are enabled on 
 **combat (12)** — BackTrack, BlockPvP, BowAim, DelayKB, Freeze, LegitAura, MurderMysteryV2,
 RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
 
-**render (12)** — EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info, ItemESP,
-ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
+**render (13)** — ArmorStandChams, EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info,
+ItemESP, ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
 
 **movement (4)** — BHop, SafewalkLB, SprintLB, ToggleSprint
 
@@ -1187,6 +1187,25 @@ state vanilla has refused, because that is the pattern this module exists to avo
 Drops `W` for a few milliseconds after a hit and re-presses it, which re-sends the sprint state
 and lines the next attack up with the knock-back bonus, then optionally flicks sideways. Modes:
 `W tap`, `W + strafe`, `S tap`, `Combo`.
+
+### `ArmorStandChams`
+
+Draws armour stands through walls as a silhouette rather than a box. A box says where a hitbox is; a
+stand on a lobby server is usually furniture — a shop hologram, a mannequin, decoration in spawn — so
+what you actually want is the model itself, which is why this redraws each stand's own model with the
+depth test off instead of outlining it.
+
+The redraw goes through `RenderManager#getEntityRenderObject` rather than a private renderer field,
+with the entity's interpolated position and the same rotate/scale matrix vanilla uses, so the
+silhouette sits exactly on the stand and works with whatever `RenderArmorStand` the client has. A
+stand whose renderer is missing is skipped instead of throwing out of the 3D pass. `Style` picks a
+flat `Solid` fill or a traced `Outline`; `Opacity` and `Line width` only affect the one in use.
+`Range` is 48 blocks by default, which is what keeps this cheap on a hub with dozens of stands.
+
+`Show ghost stands` is off by default and exists because many servers hide holograms by spawning
+invisible stands, which are still real entities. `Only behind walls` filters out stands that are
+already visible if you want the silhouette purely as a wall-piercing cue. This is a render module: it
+draws, it does not touch the entity, its hitbox, or anything sent to the server.
 
 ### `EspCorners` and `GeneratorESP`
 

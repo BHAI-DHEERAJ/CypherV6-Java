@@ -29,6 +29,7 @@ public class ModuleManager {
     public static KillAura killAura;
     public static AuraLB auraLB;
     public static SprintLB sprintLB;
+    public static ArmorStandChams armorStandChams;
     public static DelayKB delayKB;
     public static KnockbackDelay knockbackDelay;
     public static BackTrack backTrack;
@@ -218,6 +219,7 @@ public class ModuleManager {
         this.addModule(new NametagsLB());
         this.addModule(toggleSprint = new ToggleSprint());
         this.addModule(sprintLB = new SprintLB());
+        this.addModule(armorStandChams = new ArmorStandChams());
         this.addModule(itemPhysics = new ItemPhysics());
         this.addModule(moduleNotification = new ModuleNotification());
         this.addModule(slowSwing = new SlowSwing());
