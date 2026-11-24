@@ -53,8 +53,10 @@ import java.util.Random;
  *     <li><b>Humanised flick.</b> Speed is not constant: the step accelerates into the target and
  *     eases out, stops short by a random error, and only corrects after a short human reaction
  *     delay. Constant-speed interpolation is the second classic tell.</li>
- *     <li><b>TriggerBot reach, not aura reach.</b> The ray is short. Reaching past vanilla's own 3.0
- *     blocks is what gets a client flagged, so the module does not offer it.</li>
+ *     <li><b>TriggerBot reach by default.</b> The ray is 3.0 blocks unless {@code Extra reach} is
+ *     switched on, and the extension is capped at one block and defaults to 0.2. Vanilla's distance
+ *     is free; everything past it is a measured value on every attack, so extending it should be a
+ *     decision rather than a slider drag.</li>
  *     <li><b>Keys, not packets.</b> The W-tap is a key state, the sprint reset is the sprint flag, and
  *     the attack goes through {@link Utils#attackEntity} exactly like a click. Nothing is cancelled,
  *     queued or fabricated.</li>
@@ -93,6 +95,8 @@ public class LegitAura extends Module {
 
     private final SliderSetting aimRange;
     private final SliderSetting triggerReach;
+    private final ButtonSetting extraReach;
+    private final SliderSetting extraReachAmount;
     private final SliderSetting minCps;
     private final SliderSetting maxCps;
     private final SliderSetting aimSpeed;
@@ -209,9 +213,22 @@ public class LegitAura extends Module {
                         " bounding box, which is closest to what vanilla itself checks."));
 
         this.registerSetting(triggerReach = new SliderSetting("Trigger reach", 3.0, 1.0, 3.0, 0.05,
-                "Length of the trigger ray, in blocks to the hitbox. Vanilla's own maximum is 3.0;" +
-                        " going past it is reach, and reach is exactly what a movement check looks" +
-                        " for, so this cannot be set higher."));
+                "Length of the trigger ray, in blocks to the hitbox. Vanilla's own maximum is 3.0." +
+                        " Everything up to here is free: it is the distance the server already" +
+                        " accepts without question."));
+
+        // Kept behind a separate toggle with its own small ceiling rather than folding the extra
+        // into the slider above. A three-block reach is ordinary; a four-block one is the single
+        // most common thing a reach check flags, and it should take two deliberate settings to get
+        // there, not one drag of a slider.
+        this.registerSetting(extraReach = new ButtonSetting("Extra reach", false,
+                "Extends the trigger past vanilla's 3.0 blocks. Servers measure the eye-to-hitbox" +
+                        " distance on every attack they receive, so this is the setting that can get" +
+                        " an account flagged — keep it small."));
+        this.registerSetting(extraReachAmount = new SliderSetting("Extra reach amount", 0.2, 0.05, 1.0, 0.05,
+                "Blocks added on top of Trigger reach. Legit clients sit around 3.1-3.3; anything" +
+                        " from about 3.5 upward is inside the tolerance band most anticheats use.",
+                extraReach::isToggled));
 
         this.registerSetting(minCps = new SliderSetting("Min CPS", 7, 1, 20, 1,
                 "Lower bound of the click rate, rolled per hit."));
@@ -498,8 +515,10 @@ public class LegitAura extends Module {
             return false;
         }
 
+        // Aim range governs how far the head turns, and an extended reach past it would never get a
+        // chance to apply, so the larger of the two is what the candidate list is built from.
         final double distance = mc.thePlayer.getDistanceToEntity(entity);
-        if (distance > aimRange.getInput()) {
+        if (distance > Math.max(aimRange.getInput(), effectiveReach() + 1.0D)) {
             return false;
         }
 
@@ -715,15 +734,26 @@ public class LegitAura extends Module {
                 // point — which isAimedAt already proved by the time this runs. That is the vanilla
                 // pair of checks: a pick ray that lands on the entity, inside the reach.
                 final Vec3 body = nearestPointOnBox(entity, eye);
-                return rayTo(eye, body) <= triggerReach.getInput()
+                return rayTo(eye, body) <= effectiveReach()
                         && isAimedAtPoint(aimPoint(entity));
             }
             default:
                 // Nearest point: the most forgiving. The angle only has to be inside the accuracy
                 // tolerance, and the reach is measured to the closest part of the hitbox, so a body
                 // edge is enough. This is the mode that behaves like a triggerbot on a wide crosshair.
-                return rayTo(eye, nearestPointOnBox(entity, eye)) <= triggerReach.getInput();
+                return rayTo(eye, nearestPointOnBox(entity, eye)) <= effectiveReach();
         }
+    }
+
+    /**
+     * The reach actually used this tick.
+     *
+     * <p>One accessor rather than adding the two sliders at each of the four call sites: the ray, the
+     * distance and the terrain check all have to agree on one number, or a hit could be allowed by
+     * one measurement and rejected by another.</p>
+     */
+    private double effectiveReach() {
+        return triggerReach.getInput() + (extraReach.isToggled() ? extraReachAmount.getInput() : 0.0D);
     }
 
     /** Accuracy check against a point, shared by the aim step and the trigger so they cannot disagree. */
@@ -766,16 +796,17 @@ public class LegitAura extends Module {
     private boolean rayHitsBox(EntityLivingBase entity) {
         // A block in the way means the server rejects the hit as soon as it checks line of sight, so
         // there is nothing to gain by sending it.
-        if (RotationUtils.rayCast(triggerReach.getInput(), aimYaw, aimPitch) != null) {
+        if (RotationUtils.rayCast(effectiveReach(), aimYaw, aimPitch) != null) {
             return false;
         }
 
         final net.minecraft.util.Vec3 start = mc.thePlayer.getPositionEyes(1.0F);
         final net.minecraft.util.Vec3 direction = RotationUtils.getVectorForRotation(aimPitch, aimYaw);
+        final double reach = effectiveReach();
         final net.minecraft.util.Vec3 end = start.addVector(
-                direction.xCoord * triggerReach.getInput(),
-                direction.yCoord * triggerReach.getInput(),
-                direction.zCoord * triggerReach.getInput()
+                direction.xCoord * reach,
+                direction.yCoord * reach,
+                direction.zCoord * reach
         );
 
         return entity.getEntityBoundingBox().expand(0.1D, 0.1D, 0.1D).calculateIntercept(start, end) != null;

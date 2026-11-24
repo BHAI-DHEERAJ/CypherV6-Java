@@ -1001,9 +1001,10 @@ obvious aura signature there is.
 Every aim step is quantised to the granularity the player's own mouse sensitivity could produce
 (`GCD`), and the flick mode accelerates in, eases out and stops short before correcting, because a
 constant-speed sweep is the second most obvious one. The trigger ray is capped at vanilla's 3.0
-blocks; reaching past that is what a movement check looks for, so the module does not offer it.
-Swings are skipped while the target's 1.8 hurt-immunity window is open, since the server discards
-those hits anyway. W-tap, sprint reset and jump reset are key states and flags — no packets are
+blocks by default; `Extra reach` extends it by up to one more, off by default and starting at 0.2,
+because the eye-to-hitbox distance is a value servers measure on every attack they receive. Swings
+are skipped while the target's 1.8 hurt-immunity window is open, since the server discards those
+hits anyway. W-tap, sprint reset and jump reset are key states and flags — no packets are
 cancelled or fabricated.
 
 ### Nametags
