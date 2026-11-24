@@ -36,6 +36,15 @@ import java.nio.IntBuffer;
 
 import java.awt.*;
 
+/**
+ * Replaces vanilla nametags with the client's own, for players and — when enabled — for mobs.
+ *
+ * <p>Players are drawn from the {@code PreRenderNameTag} hook, which is where vanilla's own tag can
+ * be cancelled and replaced in place. Mobs are drawn from the 3D pass instead, because vanilla only
+ * asks for a nametag on a living entity that already has a custom name: an unnamed zombie never
+ * produces an event to intercept, so the hook cannot reach most of the mobs on any server. See
+ * {@code onRender3D} for how the mob pass projects each mob's head to screen space.</p>
+ */
 public class NametagsLB extends Module {
     /** Scratch matrices for {@link #projectPoint}. Client thread only, like the render pass. */
     private static final FloatBuffer MODEL = BufferUtils.createFloatBuffer(16);
