@@ -33,6 +33,7 @@ public class ModuleManager {
     public static BackTrack backTrack;
     public static Freeze freeze;
     public static TriggerBot triggerBot;
+    public static LegitAura legitAura;
     public static BedDefenderLB bedDefenderLB;
     public static BlockPvP blockPvP;
     public static AutoClicker autoClicker;
@@ -113,6 +114,7 @@ public class ModuleManager {
         this.addModule(hitSelect = new HitSelect());
         this.addModule(killAura = new KillAura());
         this.addModule(new LBAura());
+        this.addModule(legitAura = new LegitAura());
         this.addModule(rageBot = new RageBot());
         this.addModule(reach = new Reach());
 

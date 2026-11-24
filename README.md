@@ -936,8 +936,8 @@ categories below; every other pre-existing module now sits in `trash`. Nothing w
 search box in the click GUI still finds everything. Four modules are enabled on startup:
 `AntiBot`, `Command chat`, `ClientTheme`, `Optimize` (all in `trash`).
 
-**combat (11)** — BackTrack, BlockPvP, BowAim, DelayKB, Freeze, MurderMysteryV2, RightSpamLB,
-TriggerBot, VelocityLB, VelocityNew, WTap
+**combat (12)** — BackTrack, BlockPvP, BowAim, DelayKB, Freeze, LegitAura, MurderMysteryV2,
+RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
 
 **render (12)** — EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info, ItemESP,
 ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
@@ -988,6 +988,23 @@ the queue rather than kept as a running sum. A rolling release hands back only t
 deadline passed, so a sum that is zeroed on "anything was released" loses the deltas of every packet
 still held; recomputing walks the held packets in arrival order, which also means a teleport in the
 middle re-bases what follows it instead of being averaged with the deltas before it.
+
+### LegitAura
+
+`LegitAura` is the aura version of a triggerbot: the aim leads and the attack follows. Where
+`AuraLB` fires as soon as a target is in range with the aim roughly on them, `LegitAura` sends
+nothing until a deliberately narrow ray, cast down the angle actually being transmitted, lands on
+the hitbox — with a randomised reaction delay between the crosshair arriving and the click. The
+separation is the point: a crosshair that lands and fires in the same tick, every tick, is the most
+obvious aura signature there is.
+
+Every aim step is quantised to the granularity the player's own mouse sensitivity could produce
+(`GCD`), and the flick mode accelerates in, eases out and stops short before correcting, because a
+constant-speed sweep is the second most obvious one. The trigger ray is capped at vanilla's 3.0
+blocks; reaching past that is what a movement check looks for, so the module does not offer it.
+Swings are skipped while the target's 1.8 hurt-immunity window is open, since the server discards
+those hits anyway. W-tap, sprint reset and jump reset are key states and flags — no packets are
+cancelled or fabricated.
 
 ### Nametags
 
