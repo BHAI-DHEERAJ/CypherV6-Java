@@ -102,8 +102,9 @@ public class NametagsLB extends Module {
                 "Also tags living mobs and animals, not just players. Armour stands are skipped —" +
                         " they are scenery, and their names are usually hologram text."));
         this.registerSetting(mobsWithTagOnly = new ButtonSetting("Named mobs only", false,
+                showMobs::isToggled,
                 "Only tag mobs that already carry a name (name tag, spawner name, boss bar), which" +
-                        " keeps the screen readable on a mob-heavy server.", showMobs::isToggled));
+                        " keeps the screen readable on a mob-heavy server."));
         this.registerSetting(mobRange = new SliderSetting("Mob range", 24, 4, 64, 1,
                 "Mobs further away than this are not tagged. Mobs are drawn at plain block distance," +
                         " not the auto-scale curve, so this is what keeps a mob farm off your screen.",
