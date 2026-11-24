@@ -27,21 +27,20 @@ import java.util.Set;
  * colour, in the same place the real model would have been. Nothing is moved, scaled or rotated: it
  * is the same matrix stack the renderer would have used, minus the depth comparison.</p>
  *
- * <p>The model is re-rendered from {@code RenderManager#getEntityRenderObject} and the entity's own
- * interpolated position, which means no access to a private renderer field and no assumptions about
- * armour stand renderers on custom servers. That call returns {@code null} for anything without a
- * renderer, which is checked — a hologram implemented as a fake stand with a broken renderer must not
- * throw out of the 3D pass.</p>
+ * <p>The model comes back from {@code RenderManager#getEntityRenderObject}, and its own
+ * {@code Render#doRender} is called with the interpolated view-space position, so there is no access
+ * to a private renderer field and no assumptions about which armour stand renderer a custom server or
+ * resource pack has installed. A stand whose renderer is missing is skipped rather than throwing out
+ * of the 3D pass.</p>
  *
- * <p>Ghost stands are worth a word. Many servers hide their holograms by spawning stands with an
- * invisibility flag or a name the client filters out; those still exist as entities, so they are
- * caught by {@code Show ghost stands} rather than by accident. It is off by default and starts with
- * no hitbox drawn at all, because a stand with no visible vanilla model is the one case where depth
- * off says nothing about what is really there.</p>
+ * <p>Ghost stands are worth a word. Many servers hide their holograms by spawning stands that are
+ * marked invisible; those still exist as entities on this side, so they are behind an explicit
+ * {@code Show ghost stands} toggle rather than shown by accident. It is off by default, because an
+ * invisible stand is the one case where "it is behind that wall" is not the useful reading.</p>
  */
 public class ArmorStandChams extends Module {
 
-    /** Which part of the stand to repaint. Vanilla draw order is aura, body, plates, arms. */
+    /** How the silhouette is drawn: flat fill, or traced along the model's edges. */
     private static final int MODE_SOLID = 0;
     private static final int MODE_OUTLINE = 1;
 
@@ -88,11 +87,17 @@ public class ArmorStandChams extends Module {
         Set<EntityArmorStand> stands = new HashSet<>();
 
         for (Entity entity : mc.theWorld.loadedEntityList) {
-            if (!(entity instanceof EntityArmorStand) || entity.isDead || entity.deathTime != 0) {
+            // Pattern first, then the living-entity-only fields: `deathTime` is declared on
+            // EntityLivingBase, not Entity, so it cannot be read before the cast.
+            if (!(entity instanceof EntityArmorStand)) {
                 continue;
             }
 
             EntityArmorStand stand = (EntityArmorStand) entity;
+            if (stand.isDead || stand.deathTime != 0) {
+                continue;
+            }
+
             if (mc.thePlayer.getDistanceToEntity(stand) > limit) {
                 continue;
             }
