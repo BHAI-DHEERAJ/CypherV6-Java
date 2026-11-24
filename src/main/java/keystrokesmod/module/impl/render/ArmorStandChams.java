@@ -8,6 +8,7 @@ import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.item.EntityArmorStand;
 import org.jetbrains.annotations.NotNull;
@@ -159,45 +160,34 @@ public class ArmorStandChams extends Module {
     /**
      * Draws one stand with its own renderer, at the interpolated position the camera is using.
      *
-     * <p>The renderer is asked for through the render manager rather than reached for directly, so
-     * this works with whatever {@code RenderArmorStand} the server's resource pack or mod has put in
-     * place. A stand with no renderer is skipped instead of throwing.</p>
+     * <p>{@code Render#doRender} is called directly rather than {@code RenderManager#doRenderEntity}.
+     * The manager's version takes seven arguments, subtracts the render position itself and then
+     * also draws a shadow and any attached fire — none of which belong on a wall-piercing silhouette,
+     * and the fire in particular would be drawn at full brightness through terrain. Going one level
+     * down keeps this to the model and its layers.</p>
+     *
+     * <p>The renderer is asked for through the render manager instead of reached for directly, so
+     * whatever {@code RenderArmorStand} the client has is the one used. A stand with no registered
+     * renderer is skipped instead of throwing.</p>
      */
-    private void renderSilhouette(EntityArmorStand stand, double[] offset, float partial) {
-        // Asked for through the render manager rather than reached for directly, so whatever
-        // RenderArmorStand the client has is the one used. A null means no renderer is registered,
-        // and skipping is better than throwing out of the 3D pass.
-        if (mc.getRenderManager().getEntityRenderObject(stand) == null) {
+    private void renderSilhouette(@NotNull EntityArmorStand stand, double[] offset, float partialTicks) {
+        Render<Entity> render = mc.getRenderManager().getEntityRenderObject(stand);
+        if (render == null) {
             return;
         }
 
-        // Flat silhouette colour: the model is drawn unlit and without texture, so a per-stand tint
-        // would only vary the shade of an already flat fill.
+        // Flat silhouette colour: the model is drawn untextured and unlit, so a per-stand tint would
+        // only vary the shade of an already flat fill.
         GL11.glColor4f(0.55F, 0.85F, 1.0F, (float) alpha.getInput());
 
-        // The same matrix the vanilla pass applies before it calls the model renderer, minus the
-        // depth comparison that the caller turned off.
-        //
-        // doRenderEntity subtracts the render manager's own render position and then pushes whatever
-        // entity position it is handed, so the entity's world position is passed through unshifted
-        // and the translation below is the view-space offset that makes the pass camera-relative.
-        GlStateManager.pushMatrix();
-        GlStateManager.translate(offset[0], offset[1], offset[2]);
-        GlStateManager.rotate(180.0F - stand.rotationYaw, 0.0F, 1.0F, 0.0F);
-
-        if (stand.rotationPitch != 0.0F) {
-            // A tilted stand is leaned before it is drawn; without this the silhouette sits at an
-            // angle to the model it is meant to replace.
-            GlStateManager.rotate(stand.rotationPitch, 1.0F, 0.0F, 0.0F);
-        }
-
-        GlStateManager.scale(-1.0F, -1.0F, 1.0F);
+        // Interpolated yaw, exactly what the normal pass hands the renderer; doRender applies the
+        // body rotation, the head pose and the model scale itself, so nothing is done by hand here.
+        float yaw = stand.prevRotationYaw + (stand.rotationYaw - stand.prevRotationYaw) * partialTicks;
 
         try {
-            mc.getRenderManager().doRenderEntity(stand, stand.posX, stand.posY, stand.posZ, 0.0F, partial);
-        } finally {
-            // Popped in a finally so one bad renderer cannot leak a matrix into every later draw.
-            GlStateManager.popMatrix();
+            render.doRender(stand, offset[0], offset[1], offset[2], yaw, partialTicks);
+        } catch (RuntimeException ignored) {
+            // A renderer that cannot draw its own model this frame must not take down the 3D pass.
         }
     }
 
