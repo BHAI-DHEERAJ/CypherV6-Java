@@ -983,6 +983,22 @@ three keep-alive and transaction packets are exempt, because the server disconne
 alive and a transaction that misses its window breaks containers. The buffer refuses rather than
 drops once it is full, so a full queue degrades to "not lagging" instead of a permanent desync.
 
+`EntityPacketDelay` is shared by `BackTrack` and `Freeze`, and its position estimate is rebuilt from
+the queue rather than kept as a running sum. A rolling release hands back only the packets whose
+deadline passed, so a sum that is zeroed on "anything was released" loses the deltas of every packet
+still held; recomputing walks the held packets in arrival order, which also means a teleport in the
+middle re-bases what follows it instead of being averaged with the deltas before it.
+
+### Nametags
+
+`NametagsLB` keeps players on vanilla's `RenderLivingEvent.Specials.Pre` hook, which is the only
+place a player's tag can be replaced in place. Mobs cannot use it: vanilla only asks for a nametag
+when the entity already has a custom name, so an unnamed zombie never produces an event. Mobs are
+therefore drawn from `Render3DEvent`, projecting each mob's head to screen space and drawing the text
+in the 2D pass. The mob group has its own `Mobs` toggle, an optional `Named mobs only` filter, and a
+separate `Mob range` (24 blocks by default) — on a mob-heavy server they outnumber players by an
+order of magnitude and need their own budget. Armour stands are excluded because they are scenery.
+
 ### Visual-only modules
 
 `SlowSwing` and `BHop` change nothing that leaves the client. `SlowSwing` stretches

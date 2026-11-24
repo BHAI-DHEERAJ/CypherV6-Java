@@ -76,11 +76,24 @@ public class BackTrack extends Module {
     private final Random random = new Random();
 
     private Entity tracked;
+    /** Real position of {@link #tracked}, refreshed once per tick and read by the render pass. */
+    private double[] realPosition;
     private long lastAttackAt;
+    /** Whether the current attack won its chance roll; re-rolled on every hit, not per tick. */
+    private boolean chancePassed;
     private long cooldownUntil;
     /** Latency chosen for the current cycle; re-rolled each time backtrack re-engages. */
     private long currentLatency;
-    private boolean engaged;
+    /**
+     * Whether a cycle is open.
+     *
+     * <p>Written on the client thread by the tick, but also cleared from the netty thread when a
+     * teleport ends a cycle, so the client sees the end instead of holding against a buffer that has
+     * already flushed.</p>
+     */
+    private volatile boolean engaged;
+    /** Set from the netty thread when a teleport ends the cycle; consumed by the next tick. */
+    private volatile boolean flushRequested;
 
     private static final int MODE_ATTACK = 0;
     private static final int MODE_RANGE = 1;
@@ -156,7 +169,10 @@ public class BackTrack extends Module {
     private void reset() {
         buffer.clear();
         tracked = null;
+        realPosition = null;
+        flushRequested = false;
         engaged = false;
+        chancePassed = false;
         lastAttackAt = 0L;
         cooldownUntil = 0L;
         currentLatency = (long) minLatency.getInput();
@@ -177,6 +193,12 @@ public class BackTrack extends Module {
 
         lastAttackAt = System.currentTimeMillis();
 
+        // Rolled here rather than in shouldEngage: that method runs every tick, so a roll there
+        // would either re-roll continuously (making a low chance never engage, then engage forever
+        // once it passed) or would need its own state anyway. One roll per attack is what the
+        // setting describes.
+        chancePassed = random.nextDouble() * 100.0 < chance.getInput();
+
         // A hit on a different player retargets rather than stacking two held entities.
         if (tracked != null && tracked != target) {
             releaseNow();
@@ -193,12 +215,37 @@ public class BackTrack extends Module {
             return;
         }
 
+        // A teleport was seen on the netty thread. Ending the cycle here flushes the queue in
+        // arrival order — the correction included — and starts the cooldown, so the module does not
+        // immediately re-hold a position the server has just corrected.
+        if (flushRequested) {
+            flushRequested = false;
+            disengage(System.currentTimeMillis());
+            return;
+        }
+
         buffer.release(System.currentTimeMillis());
 
         final long now = System.currentTimeMillis();
 
-        if (targetMode.getInput() == MODE_RANGE && tracked == null) {
+        // Range mode re-acquires as soon as the current target is gone rather than waiting for the
+        // world change that used to be the only thing clearing it. Done before the estimate so the
+        // cached position belongs to whoever is tracked now.
+        if (targetMode.getInput() == MODE_RANGE && (tracked == null || tracked.isDead || !tracked.isEntityAlive())) {
             tracked = nearestTarget();
+        }
+
+        // Refreshed once a tick: onRender3D runs on the same thread but far more often than a tick,
+        // so recomputing the estimate there would walk the queue every frame for no new information.
+        realPosition = buffer.estimatePosition(tracked);
+
+        // Offset guard, on the tick because it releases the queue: doing that from the render pass
+        // meant mutating the queue while the netty thread could still be adding to it. Only checked
+        // inside a cycle — with nothing held the gap is zero by definition, and tripping here would
+        // start a cooldown the module never earned.
+        if (engaged && offsetExceeded()) {
+            disengage(now);
+            return;
         }
 
         if (!shouldEngage(now)) {
@@ -237,10 +284,15 @@ public class BackTrack extends Module {
             return now - lastAttackAt < trackingBuffer.getInput() && distance <= range.getInput() + 3.0;
         }
 
-        // Attack mode requires a recent hit; Range mode does not, since it never had one.
-        if (targetMode.getInput() == MODE_ATTACK
-                && now - lastAttackAt > lastAttack.getInput()) {
-            return false;
+        // Attack mode requires a recent hit that won its roll; Range mode has no attack to roll for,
+        // so the setting does not apply to it (it is hidden in the GUI for that reason).
+        if (targetMode.getInput() == MODE_ATTACK) {
+            if (!chancePassed) {
+                return false;
+            }
+            if (now - lastAttackAt > lastAttack.getInput()) {
+                return false;
+            }
         }
 
         if (pauseOnHurt.isToggled() && tracked.hurtResistantTime > hurtTime.getInput()) {
@@ -288,7 +340,7 @@ public class BackTrack extends Module {
 
     /** True when holding is actively losing distance we could otherwise use. */
     private boolean realPositionIsCloser() {
-        final double[] real = buffer.estimatePosition(tracked);
+        final double[] real = realPosition;
         if (real == null) {
             return false;
         }
@@ -311,11 +363,11 @@ public class BackTrack extends Module {
     // ------------------------------------------------------------------ packet handling
 
     /**
-     * Netty thread. Only the concurrent queue and the volatile target id are touched.
+     * Netty thread. Only the concurrent queue and the volatile flags are touched here.
      *
      * <p>A teleport means the server moved the entity outright, so any held rollback is already
-     * wrong: flush it and let the correction through rather than freezing a position the server has
-     * abandoned.</p>
+     * wrong. It is queued like the rest and the cycle is ended on the client thread, so the replay
+     * stays in arrival order and happens on the thread that owns the world.</p>
      */
     @EventListener(priority = -5)
     public void onReceivePacket(@NotNull ReceivePacketEvent event) {
@@ -329,47 +381,52 @@ public class BackTrack extends Module {
         }
 
         if (event.getPacket() instanceof S18PacketEntityTeleport) {
-            buffer.flush();
-            engaged = false;
-            return;
+            // The correction is queued like any other position packet, and the cycle is ended on the
+            // client thread instead of here. Flushing from this thread would replay packets — which
+            // runs their handlers, moves entities and is client-thread-only work — inside netty, and
+            // letting the teleport through while older packets are still queued would apply those
+            // older deltas on top of the corrected position. Ending the cycle from onUpdate keeps
+            // both properties: arrival order, and every replay on the thread that owns the world.
+            flushRequested = true;
         }
 
         if (EntityPacketDelay.carriesPosition(event.getPacket())) {
-            buffer.hold(event.getPacket());
-            event.cancel();
+            if (buffer.hold(event.getPacket())) {
+                event.cancel();
+            }
         }
     }
 
     /**
-     * Offset guard.
+     * Whether the gap between the rendered and the real position has grown past {@code Max offset}.
      *
-     * <p>Runs on the tick rather than on the packet, because it needs the estimate and the render
-     * position together. Once the gap exceeds {@code Max offset} the queue is released: a target
-     * that snaps two blocks is ordinary lag, one that snaps six is a movement check waiting to fire.</p>
+     * <p>A target that snaps two blocks is ordinary lag; one that snaps six is a movement check
+     * waiting to fire. Tripping this ends the cycle properly, cooldown included, instead of releasing
+     * the queue and letting the next tick re-hold it — which is how the guard used to oscillate.
      */
+    private boolean offsetExceeded() {
+        if (realPosition == null || tracked == null) {
+            return false;
+        }
+
+        final double dx = realPosition[0] - tracked.posX;
+        final double dy = realPosition[1] - tracked.posY;
+        final double dz = realPosition[2] - tracked.posZ;
+
+        return dx * dx + dy * dy + dz * dz > maxOffset.getInput() * maxOffset.getInput();
+    }
+
+    /** Draws where the server believes the target is, so the gap the module creates is visible. */
     @EventListener
     public void onRender3D(@NotNull Render3DEvent event) {
         if (!Utils.nullCheck() || tracked == null) {
+            // Drop the cached estimate so a box cannot outlive the target it belonged to.
+            realPosition = null;
             return;
         }
 
-        final double[] real = buffer.estimatePosition(tracked);
-        if (real == null) {
-            return;
-        }
-
-        final double dx = real[0] - tracked.posX;
-        final double dy = real[1] - tracked.posY;
-        final double dz = real[2] - tracked.posZ;
-
-        if (dx * dx + dy * dy + dz * dz > maxOffset.getInput() * maxOffset.getInput()) {
-            buffer.flush();
-            engaged = false;
-            return;
-        }
-
-        if (renderServerPos.isToggled()) {
-            Blink.drawBox(new net.minecraft.util.Vec3(real[0], real[1], real[2]));
+        if (renderServerPos.isToggled() && realPosition != null) {
+            Blink.drawBox(new net.minecraft.util.Vec3(realPosition[0], realPosition[1], realPosition[2]));
         }
     }
 
@@ -410,6 +467,6 @@ public class BackTrack extends Module {
 
     /** @return the real position of the tracked target, or null when nothing is tracked. */
     public double[] realPosition() {
-        return buffer.estimatePosition(tracked);
+        return realPosition;
     }
 }

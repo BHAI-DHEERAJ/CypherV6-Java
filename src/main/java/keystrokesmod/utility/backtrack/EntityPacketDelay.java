@@ -63,7 +63,20 @@ public final class EntityPacketDelay {
     private volatile long releaseAt = 0L;
     private volatile boolean frozen = false;
 
-    /** Sum of the deltas in the held packets, on top of the entity's last applied position. */
+    /**
+     * Where the queue says the entity really is, in absolute world coordinates.
+     *
+     * <p>Rebuilt from the queue by {@code rebuildEstimate} rather than kept as a running sum. A
+     * running sum cannot survive a partial release: rolling mode hands back only the packets whose
+     * deadline passed, and the old code zeroed the sum whenever it released anything, which silently
+     * discarded the deltas of every packet still held. The estimate then under-reported the real
+     * position, so {@code BackTrack}'s Max offset guard and Flush when closer check were comparing
+     * against a position that was too close, and Freeze's Real position box drew the wrong place.</p>
+     *
+     * <p>Rebuilding unconditionally is also the correct thing to do for a second reason: the base
+     * is the entity's current position, which changes every tick even when the queue does not. A
+     * cached value would be a tick stale as soon as it was written.</p>
+     */
     private double pendingX;
     private double pendingY;
     private double pendingZ;
@@ -150,7 +163,9 @@ public final class EntityPacketDelay {
             return null;
         }
 
-        return new double[]{entity.posX + pendingX, entity.posY + pendingY, entity.posZ + pendingZ};
+        rebuildEstimate(entity);
+
+        return new double[]{pendingX, pendingY, pendingZ};
     }
 
     /**
@@ -163,16 +178,24 @@ public final class EntityPacketDelay {
             return false;
         }
 
-        queue.add(new TimedPacket(packet, System.currentTimeMillis()));
-        accumulate(packet);
+        final TimedPacket timed = new TimedPacket(packet, System.currentTimeMillis());
+        resolveOffset(packet, timed);
+        queue.add(timed);
+
         return true;
     }
 
-    /** Tracks the held deltas so {@link #estimatePosition} stays accurate. */
-    private void accumulate(Packet<?> packet) {
+    /**
+     * Records what a packet does to the entity's position, on the packet itself.
+     *
+     * <p>A teleport is absolute — it re-bases the position outright — while a relative move is a
+     * delta on top of it. Resolving this at queue time is what lets the estimate be recomputed from
+     * whatever is still held, without re-scanning the packets or guessing which ones were released.</p>
+     */
+    private void resolveOffset(Packet<?> packet, TimedPacket timed) {
         if (packet instanceof S18PacketEntityTeleport) {
-            // Absolute position, so the accumulated deltas stop mattering.
-            pendingX = pendingY = pendingZ = 0.0D;
+            final S18PacketEntityTeleport teleport = (S18PacketEntityTeleport) packet;
+            timed.setPositionOffset(true, teleport.getX(), teleport.getY(), teleport.getZ());
             return;
         }
 
@@ -182,12 +205,46 @@ public final class EntityPacketDelay {
         }
 
         try {
-            pendingX += deltas[0].getShort(packet) / POSITION_SCALE;
-            pendingY += deltas[1].getShort(packet) / POSITION_SCALE;
-            pendingZ += deltas[2].getShort(packet) / POSITION_SCALE;
+            timed.setPositionOffset(false,
+                    deltas[0].getShort(packet) / POSITION_SCALE,
+                    deltas[1].getShort(packet) / POSITION_SCALE,
+                    deltas[2].getShort(packet) / POSITION_SCALE);
         } catch (IllegalAccessException ignored) {
             // A field we cannot read simply means no estimate, never a crash mid-packet.
         }
+    }
+
+    /**
+     * Replays the queue against the entity's last applied position to get the true one.
+     *
+     * <p>Walks the packets in the order they arrived, which is the order the server produced them,
+     * so a teleport in the middle correctly re-bases everything after it instead of being averaged
+     * with the deltas that preceded it.</p>
+     */
+    private void rebuildEstimate(Entity entity) {
+        double x = entity.posX;
+        double y = entity.posY;
+        double z = entity.posZ;
+
+        for (TimedPacket timed : queue) {
+            if (!timed.hasPositionOffset()) {
+                continue;
+            }
+
+            if (timed.isAbsolute()) {
+                x = timed.getOffsetX();
+                y = timed.getOffsetY();
+                z = timed.getOffsetZ();
+            } else {
+                x += timed.getOffsetX();
+                y += timed.getOffsetY();
+                z += timed.getOffsetZ();
+            }
+        }
+
+        pendingX = x;
+        pendingY = y;
+        pendingZ = z;
     }
 
     /**
@@ -275,10 +332,6 @@ public final class EntityPacketDelay {
             released++;
         }
 
-        if (released > 0) {
-            pendingX = pendingY = pendingZ = 0.0D;
-        }
-
         if (windowOver) {
             stop();
         }
@@ -300,7 +353,6 @@ public final class EntityPacketDelay {
         }
 
         PacketUtils.receivePacket(head.getPacket());
-        pendingX = pendingY = pendingZ = 0.0D;
         return true;
     }
 
@@ -311,14 +363,12 @@ public final class EntityPacketDelay {
             PacketUtils.receivePacket(timed.getPacket());
         }
 
-        pendingX = pendingY = pendingZ = 0.0D;
         stop();
     }
 
     /** Drops everything without replaying it. For a world change, where the packets are void. */
     public void clear() {
         queue.clear();
-        pendingX = pendingY = pendingZ = 0.0D;
         stop();
     }
 
