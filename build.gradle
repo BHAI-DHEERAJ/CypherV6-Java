@@ -61,7 +61,13 @@ configurations {
 
 dependencies {
     implementation group: 'commons-io', name: 'commons-io', version: '2.14.0'
-    embed('org.spongepowered:mixin:0.6-SNAPSHOT') {
+    // 0.7.11 rather than 0.6: Mixin is loaded once per JVM and the first copy on the classpath
+    // wins, so whatever this jar bundles is what every other mixin mod has to live with. 0.6
+    // cannot parse the multi-target `method = { ... }` form that current 1.8.9 mods (Entity
+    // Culling, PolyPatcher, Velox Caelo) are built with, and it fails hard rather than skipping:
+    // "ArrayList cannot be cast to String" during InjectionInfo.parseTarget, at bootstrap.
+    // Bundling 0.7 makes this jar a compatible host instead of a downgrade for everything else.
+    embed('org.spongepowered:mixin:0.7.11-SNAPSHOT') {
         exclude module: 'gson'
         exclude module: 'guava'
         exclude module: 'jarjar'
