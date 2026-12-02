@@ -11,6 +11,8 @@ import keystrokesmod.utility.font.FontManager;
 import keystrokesmod.utility.font.IFont;
 import keystrokesmod.utility.render.Animation;
 import keystrokesmod.utility.render.Easing;
+import keystrokesmod.utility.render.Glass;
+import keystrokesmod.utility.render.RRectUtils;
 import keystrokesmod.utility.render.RenderUtils;
 import keystrokesmod.utility.render.blur.GaussianBlur;
 import net.minecraft.client.gui.ScaledResolution;
@@ -32,6 +34,7 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
     private final ButtonSetting animation;
     private final ButtonSetting blur;
     private final ButtonSetting background;
+    private final ButtonSetting curved;
     private final ButtonSetting shadow;
     private final ButtonSetting showStatus;
     private final ButtonSetting healthColor;
@@ -41,9 +44,12 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
     public CypherNewTargetHUD(String name, @NotNull TargetHUD parent) {
         super(name, parent);
         this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0));
-        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "ProductSans", "Regular"}, 0));
+        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "ProductSans", "Regular", "Poppins"}, 0));
         this.registerSetting(animation = new ButtonSetting("Animation", true));
         this.registerSetting(blur = new ButtonSetting("Blur", true));
+        this.registerSetting(curved = new ButtonSetting("Curved panel", true,
+                "Rounded glass plate instead of the old square one. The blur is masked to the same" +
+                        " rounded shape, so no square corner is left behind."));
         this.registerSetting(background = new ButtonSetting("Background", false));
         this.registerSetting(shadow = new ButtonSetting("Shadow", false));
         this.registerSetting(showStatus = new ButtonSetting("Show win or loss", true));
@@ -59,6 +65,8 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
                 return FontManager.productSansMedium;
             case 2:
                 return FontManager.regular22;
+            case 3:
+                return FontManager.poppinsMedium20;
         }
     }
 
@@ -82,20 +90,33 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
         maxX = minX + (int) Math.round(getFont().width(renderText)) + 12;
         maxY = minY + 16 + 12;
 
-        if (background.isToggled()) {
-            RenderUtils.drawBloomShadow(
-                    (float) (minX - RECT_SHADOW_DIST), (float) (minY - RECT_SHADOW_DIST),
-                    (float) (maxX - minX + RECT_SHADOW_DIST * 2.0), (float) (maxY - minY + RECT_SHADOW_DIST * 2.0),
-                    4, 10, BACKGROUND_COLOR, false);
-        }
+        final float radius = Glass.radius(Glass.RADIUS_PANEL);
 
-        if (blur.isToggled()) {
-            if (GaussianBlur.startBlur()) {
+        if (curved.isToggled()) {
+            // Glass.card blurs through the rounded quad itself, so the backdrop cannot show a square
+            // edge around a rounded plate the way a separate rectangular blur pass did.
+            if (background.isToggled()) {
+                Glass.card(minX, minY, maxX - minX, maxY - minY, radius, true);
+            } else if (blur.isToggled() && Glass.glassEnabled() && GaussianBlur.startBlur()) {
+                RRectUtils.drawRound(minX, minY, maxX - minX, maxY - minY, radius, new Color(0, 0, 0, 255));
+                GaussianBlur.endBlur(Glass.BLUR_RADIUS, Glass.BLUR_COMPRESSION);
+            }
+        } else {
+            if (background.isToggled()) {
                 RenderUtils.drawBloomShadow(
-                        minX, minY,
-                        maxX - minX, maxY - minY,
-                        4, 10, -1, false);
-                GaussianBlur.endBlur(4, 1);
+                        (float) (minX - RECT_SHADOW_DIST), (float) (minY - RECT_SHADOW_DIST),
+                        (float) (maxX - minX + RECT_SHADOW_DIST * 2.0), (float) (maxY - minY + RECT_SHADOW_DIST * 2.0),
+                        4, 10, BACKGROUND_COLOR, false);
+            }
+
+            if (blur.isToggled() && Glass.glassEnabled()) {
+                if (GaussianBlur.startBlur()) {
+                    RenderUtils.drawBloomShadow(
+                            minX, minY,
+                            maxX - minX, maxY - minY,
+                            4, 10, -1, false);
+                    GaussianBlur.endBlur(4, 1);
+                }
             }
         }
 
@@ -117,16 +138,18 @@ public class CypherNewTargetHUD extends SubMode<TargetHUD> implements ITargetVis
             lastHealthBar = healthBar;
         }
 
-        RenderUtils.drawRoundedGradientRect((float) minX + 6, (float) maxY - 9, (float) healthBarAnimation2.getValue(), (float) (maxY - 4), 4.0f,
+        final float barRadius = curved.isToggled() ? 3.0f : 4.0f;
+
+        RenderUtils.drawRoundedGradientRect((float) minX + 6, (float) maxY - 9, (float) healthBarAnimation2.getValue(), (float) (maxY - 4), barRadius,
                 Utils.merge(Theme.getGradients((int) theme.getInput())[0], 100), Utils.merge(Theme.getGradients((int) theme.getInput())[0], 60),
                 Utils.merge(Theme.getGradients((int) theme.getInput())[1], 100), Utils.merge(Theme.getGradients((int) theme.getInput())[1], 60));
 
-        RenderUtils.drawRoundedGradientRect((float) minX + 6, (float) maxY - 9, lastHealthBar, (float) (maxY - 4), 4.0f,
+        RenderUtils.drawRoundedGradientRect((float) minX + 6, (float) maxY - 9, lastHealthBar, (float) (maxY - 4), barRadius,
                 Utils.merge(Theme.getGradients((int) theme.getInput())[0], 210), Utils.merge(Theme.getGradients((int) theme.getInput())[0], 210),
                 Utils.merge(Theme.getGradients((int) theme.getInput())[1], 210), Utils.merge(Theme.getGradients((int) theme.getInput())[1], 210));
 
         if (healthColor.isToggled()) {
-            RenderUtils.drawRoundedRectangle((float) minX + 6, (float) maxY - 9, lastHealthBar, (float) (maxY - 4), 4.0f, healthTextColor);
+            RenderUtils.drawRoundedRectangle((float) minX + 6, (float) maxY - 9, lastHealthBar, (float) (maxY - 4), barRadius, healthTextColor);
         }
     }
 }

@@ -17,6 +17,7 @@ import keystrokesmod.utility.interact.moveable.Moveable;
 import keystrokesmod.utility.interact.moveable.MoveableManager;
 import keystrokesmod.utility.movement.MoveCorrect;
 import keystrokesmod.utility.render.Animation;
+import keystrokesmod.utility.render.Glass;
 import keystrokesmod.utility.render.Easing;
 import keystrokesmod.utility.render.RenderUtils;
 import lombok.Getter;
@@ -69,7 +70,7 @@ public class HUD extends Module implements Moveable {
         super("HUD", Module.category.trash);
         this.registerSetting(new DescriptionSetting("Right click bind to hide modules."));
         this.registerSetting(theme = new ModeSetting("Theme", Theme.themes, 0));
-        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Product Sans", "Regular", "Tenacity"}, 0));
+        this.registerSetting(font = new ModeSetting("Font", new String[]{"Minecraft", "Product Sans", "Regular", "Tenacity", "Poppins", "Poppins Medium"}, 0));
         this.registerSetting(mode = new ModeValue("Mode", this)
                 .add(new LiteralSubMode("None", this))
                 .add(new LiteralSubMode("Fullbar", this))
@@ -98,6 +99,10 @@ public class HUD extends Module implements Moveable {
                 return FontManager.regular22;
             case 3:
                 return FontManager.tenacity20;
+            case 4:
+                return FontManager.poppins20;
+            case 5:
+                return FontManager.poppinsMedium20;
         }
     }
 
@@ -194,11 +199,12 @@ public class HUD extends Module implements Moveable {
             final double y = moduleRender.animationY.getValue();
             final int color = Theme.getGradient((int) theme.getInput(), targetY);
 
-            // render
+            // render. Rounded row from the design system, matching the ClickGUI cards. The radius
+            // is small because these rows are short; a large radius on a 9px row reads as a blob.
             if (background.isToggled()) {
-                RenderUtils.drawRect(
-                        x - 1, y - 1, x + width + 1, y + height,
-                        new Color(0, 0, 0, 100).getRGB());
+                Glass.surface((float) (x - 2), (float) (y - 1),
+                        (float) (width + 4), (float) (height), Glass.radius(Glass.RADIUS_PILL),
+                        Glass.PANEL_GLASS);
             }
 
             switch (mode.getSelected().getPrettyName()) {
@@ -211,8 +217,10 @@ public class HUD extends Module implements Moveable {
                     RenderUtils.drawRect(x + width + 1, y - 1, x + width + 2, y + height - 1, color);
                     break;
                 case "Sidebar":
-                    RenderUtils.drawRect(alignRight.isToggled() ? x + width : x - 2, y - 1,
-                            alignRight.isToggled() ? x + width + 1 : x - 1, y + height - 1, color);
+                    // Rounded accent bar rather than a hard rectangle, so the sidebar mode matches
+                    // the rest of the client instead of looking like a leftover from the old UI.
+                    Glass.surface(alignRight.isToggled() ? (float) (x + width) : (float) (x - 2),
+                            (float) (y - 1), 2f, (float) (height), 1f, new Color(color, true));
                     break;
             }
 

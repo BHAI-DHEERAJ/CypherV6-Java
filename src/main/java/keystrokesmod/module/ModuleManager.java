@@ -28,7 +28,17 @@ public class ModuleManager {
     public static NoSlow noSlow;
     public static KillAura killAura;
     public static AuraLB auraLB;
+    public static SprintLB sprintLB;
+    public static ArmorStandChams armorStandChams;
+    public static Phase phase;
+    public static DelayKB delayKB;
+    public static KnockbackDelay knockbackDelay;
+    public static BackTrack backTrack;
+    public static Freeze freeze;
+    public static Critz critz;
+    public static JumpReset jumpReset;
     public static TriggerBot triggerBot;
+    public static LegitAura legitAura;
     public static BedDefenderLB bedDefenderLB;
     public static BlockPvP blockPvP;
     public static AutoClicker autoClicker;
@@ -43,6 +53,7 @@ public class ModuleManager {
     public static Speed speed;
     public static Scaffold scaffold;
     public static TargetStrafe targetStrafe;
+    public static RepeatLB repeatLB;
     public static HitSelect hitSelect;
     public static NoHurtCam noHurtCam;
     public static NoCameraClip noCameraClip;
@@ -68,6 +79,9 @@ public class ModuleManager {
     public static Language language;
     public static ClientTheme clientTheme;
     public static ViaVersionFix viaVersionFix;
+    public static HudChat hudChat;
+    public static HudLB hudLB;
+    public static SwingModel swingModel;
     public static ChatAI chatAI;
     public static ModuleNotification moduleNotification;
     public static Optimize optimize;
@@ -80,7 +94,12 @@ public class ModuleManager {
     public static BedWars bedwars;
     public static BedESP bedESP;
     public static ItemPhysics itemPhysics;
+    public static FakeLag fakeLag;
+    public static SlowSwing slowSwing;
+    public static Info info;
+    public static BHop bHop;
     public static AutoParkour autoParkour;
+    public static Derp derp;
 
     static List<Module> modules = new ArrayList<>();
 
@@ -101,8 +120,12 @@ public class ModuleManager {
         this.addModule(hitSelect = new HitSelect());
         this.addModule(killAura = new KillAura());
         this.addModule(new LBAura());
+        this.addModule(legitAura = new LegitAura());
         this.addModule(rageBot = new RageBot());
         this.addModule(reach = new Reach());
+
+        // render (poses the player model; registered with the other visual modules)
+        this.addModule(derp = new Derp());
 
         // fun
 
@@ -113,6 +136,7 @@ public class ModuleManager {
         // movement
         this.addModule(autoParkour = new AutoParkour());
         this.addModule(invMove = new InvMove());
+        this.addModule(bHop = new BHop());
         this.addModule(fly = new Fly());
         this.addModule(keepSprint = new KeepSprint());
         this.addModule(longJump = new LongJump());
@@ -120,17 +144,23 @@ public class ModuleManager {
         this.addModule(speed = new Speed());
         this.addModule(sprint = new Sprint());
         this.addModule(targetStrafe = new TargetStrafe());
+        this.addModule(repeatLB = new RepeatLB());
 
         // other
         this.addModule(recordClick = new RecordClick());
         this.addModule(rotationHandler = new RotationHandler());
         this.addModule(slotHandler = new SlotHandler());
+        this.addModule(hudChat = new HudChat());
+        // On by default: the point of the module is to replace the vanilla log, which leaves the
+        // reply unusable if it starts off and nobody finds it.
+        hudChat.enable();
         this.addModule(chatAI = new ChatAI());
 
         // player
         this.addModule(blink = new Blink());
         this.addModule(chestStealer = new ChestStealer());
         this.addModule(new Freecam());
+        this.addModule(fakeLag = new FakeLag());
 
         // render
         this.addModule(new ESP());
@@ -150,6 +180,10 @@ public class ModuleManager {
         this.addModule(playerESP = new PlayerESP());
         this.addModule(potions = new Potions());
         this.addModule(targetHUD = new TargetHUD());
+        this.addModule(hudLB = new HudLB());
+        this.addModule(new Animator());
+        this.addModule(swingModel = new SwingModel());
+        this.addModule(new Trajectories());
         this.addModule(watermark = new Watermark());
         this.addModule(new KillMessage());
         this.addModule(clientTheme = new ClientTheme());
@@ -163,30 +197,41 @@ public class ModuleManager {
         this.addModule(new AutoTower());
 
         // legit
-this.addModule(bedDefenderLB = new BedDefenderLB());
-this.addModule(blockPvP = new BlockPvP());
-this.addModule(auraLB = new AuraLB());
+        this.addModule(bedDefenderLB = new BedDefenderLB());
+        this.addModule(blockPvP = new BlockPvP());
+        this.addModule(auraLB = new AuraLB());
         this.addModule(new BowAim());
         this.addModule(triggerBot = new TriggerBot());
         this.addModule(new RightSpamLB());
-                this.addModule(new BedBreakerLB());
+        this.addModule(new BedBreakerLB());
         this.addModule(new VelocityLB());
         this.addModule(new VelocityNew());
         this.addModule(new WTap());
-                this.addModule(murderMystery = new MurderMystery());
+        this.addModule(delayKB = new DelayKB());
+        this.addModule(knockbackDelay = new KnockbackDelay());
+        this.addModule(backTrack = new BackTrack());
+        this.addModule(freeze = new Freeze());
+        this.addModule(critz = new Critz());
+        this.addModule(jumpReset = new JumpReset());
+        this.addModule(murderMystery = new MurderMystery());
         this.addModule(new FreecamLB());
-                this.addModule(new SafewalkLB());
-this.addModule(new CoverWall());
+        this.addModule(new SafewalkLB());
+        this.addModule(new CoverWall());
         this.addModule(new EspCorners());
         this.addModule(new GeneratorESP());
         this.addModule(new AutoMine());
         this.addModule(new GigaLB());
         this.addModule(new MurderMysteryV2());
         this.addModule(new TracersLB());
-                this.addModule(new NametagsLB());
+        this.addModule(new NametagsLB());
         this.addModule(toggleSprint = new ToggleSprint());
+        this.addModule(sprintLB = new SprintLB());
+        this.addModule(armorStandChams = new ArmorStandChams());
+        this.addModule(phase = new Phase());
         this.addModule(itemPhysics = new ItemPhysics());
         this.addModule(moduleNotification = new ModuleNotification());
+        this.addModule(slowSwing = new SlowSwing());
+        this.addModule(info = new Info());
 
         // exploit
         this.addModule(disabler = new Disabler());

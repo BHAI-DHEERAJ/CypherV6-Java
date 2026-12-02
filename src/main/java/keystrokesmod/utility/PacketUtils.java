@@ -20,6 +20,29 @@ public class PacketUtils {
     public static List<Packet<INetHandlerPlayServer>> skipSendEvent = new ArrayList<>();
     public static List<Packet<INetHandlerPlayClient>> skipReceiveEvent = new ArrayList<>();
 
+    /**
+     * Packets that are being replayed after a module held them.
+     *
+     * <p>Distinct from {@link #skipReceiveEvent}, which suppresses the event entirely. A replayed
+     * packet still has to be seen by the modules — other code may legitimately react to it — but the
+     * module that released it must not hold it a second time. This marks it so that module can tell
+     * its own replay from a fresh packet off the wire.</p>
+     */
+    public static List<Packet<?>> replayed = new ArrayList<>();
+
+    /** True if this packet is a replay rather than something that just arrived from the server. */
+    public static boolean isReplayed(Packet<?> packet) {
+        if (packet == null)
+            return false;
+        // Identity, not equality: packet classes do not override equals, but relying on that is an
+        // assumption waiting to break. The same instance is what was queued.
+        for (Packet<?> candidate : replayed) {
+            if (candidate == packet)
+                return true;
+        }
+        return false;
+    }
+
     public static void sendPacketNoEvent(Packet<?> packet) {
         if (packet == null)
             return;
@@ -47,10 +70,29 @@ public class PacketUtils {
         try {
             Packet<INetHandlerPlayClient> casted = castPacket(packet);
             skipReceiveEvent.add(casted);
-            casted.processPacket(mc.getNetHandler());
+            // Marked even though the event is skipped, so the marker is correct for any caller that
+            // routes a replay through the plain receivePacket path instead.
+            replayed.add(packet);
+            try {
+                casted.processPacket(mc.getNetHandler());
+            } finally {
+                // Removed on the way out: holding the reference any longer would keep a packet alive
+                // past its use and make a later, identical instance look like a replay.
+                removeReplayed(packet);
+            }
         } catch (ThreadQuickExitException ignored) {
         } catch (Exception e) {
             ExploitFixer.onBadPacket(packet, e);
+        }
+    }
+
+    /** Removes one entry of a replayed packet by identity. */
+    private static void removeReplayed(Packet<?> packet) {
+        for (int i = 0; i < replayed.size(); i++) {
+            if (replayed.get(i) == packet) {
+                replayed.remove(i);
+                return;
+            }
         }
     }
 

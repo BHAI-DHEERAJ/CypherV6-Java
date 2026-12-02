@@ -8,6 +8,7 @@ import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.profile.ProfileModule;
 import keystrokesmod.utility.render.RenderUtils;
+import keystrokesmod.utility.render.Glass;
 import org.lwjgl.opengl.GL11;
 
 import java.math.BigDecimal;
@@ -35,14 +36,22 @@ public class SliderComponent extends Component {
     }
 
     public void render() {
-        RenderUtils.drawRoundedRectangle(this.parent.categoryComponent.getX() + 4, this.parent.categoryComponent.getY() + this.o + 11, this.parent.categoryComponent.getX() + 4 + this.parent.categoryComponent.gw() - 8, this.parent.categoryComponent.getY() + this.o + 15, 3, -12302777);
-        int l = this.parent.categoryComponent.getX() + 4;
-        int r = this.parent.categoryComponent.getX() + 4 + (int) this.w;
-        if (r - l > 84) {
-            r = l + 84;
-        }
+        // Track and fill from the design system: a rounded inset groove with an accent fill that
+        // grows from the left. The old version hardcoded two ARGB ints and a fixed radius of 3,
+        // which is why the slider looked unrelated to the rounded panels around it.
+        final float barX = this.parent.categoryComponent.getX() + 4;
+        final float barY = this.parent.categoryComponent.getY() + this.o + 11;
+        final float barW = this.parent.categoryComponent.gw() - 8;
+        final float barH = 4f;
+        final float range = (float) (this.sliderSetting.getMax() - this.sliderSetting.getMin());
+        final float progress = range <= 0f ? 0f : (float) ((this.sliderSetting.getInput() - this.sliderSetting.getMin()) / range);
 
-        RenderUtils.drawRoundedRectangle(l, this.parent.categoryComponent.getY() + this.o + 11, r, this.parent.categoryComponent.getY() + this.o + 15, 3, Gui.getColor());
+        Glass.progress(barX, barY, barW, barH, progress);
+
+        // Knob, so the current value is visible at a glance and the bar reads as draggable.
+        final float knobX = barX + barW * Glass.clamp(progress, 0f, 1f);
+        Glass.surface(knobX - 2f, barY - 1.5f, 4f, barH + 3f, 2f, Glass.TEXT);
+
         GL11.glPushMatrix();
         GL11.glScaled(0.5D, 0.5D, 0.5D);
         String value;
@@ -57,7 +66,7 @@ public class SliderComponent extends Component {
                 this.sliderSetting.getName() + ": " + value + " " + info,
                 (float) ((int) ((float) (this.parent.categoryComponent.getX() + 4) * 2.0F)),
                 (float) ((int) ((float) (this.parent.categoryComponent.getY() + this.o + 3) * 2.0F)),
-                color, true
+                Glass.TEXT.getRGB(), true
         );
         GL11.glPopMatrix();
     }

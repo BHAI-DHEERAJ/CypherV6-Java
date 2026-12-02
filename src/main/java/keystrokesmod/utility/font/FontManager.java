@@ -21,7 +21,15 @@ public class FontManager {
             productSans20,
             productSansMedium,
             tenacity16,
-            tenacity20;
+            tenacity20,
+            poppins16,
+            poppins18,
+            poppins20,
+            poppinsMedium16,
+            poppinsMedium18,
+            poppinsMedium20,
+            poppinsSemiBold16,
+            poppinsSemiBold18;
 
     private static int prevScale;
     private static final Map<ObjectIntImmutablePair<Fonts>, FontRenderer> fontsMap = new Object2ObjectOpenHashMap<>(10);
@@ -43,6 +51,14 @@ public class FontManager {
             productSansMedium = getFont(Fonts.PRODUCT_SANS_MEDIUM, 22);
             tenacity16 = getFont(Fonts.TENACITY, 16);
             tenacity20 = getFont(Fonts.TENACITY, 20);
+            poppins16 = getFont(Fonts.POPPINS_REGULAR, 16);
+            poppins18 = getFont(Fonts.POPPINS_REGULAR, 18);
+            poppins20 = getFont(Fonts.POPPINS_REGULAR, 20);
+            poppinsMedium16 = getFont(Fonts.POPPINS_MEDIUM, 16);
+            poppinsMedium18 = getFont(Fonts.POPPINS_MEDIUM, 18);
+            poppinsMedium20 = getFont(Fonts.POPPINS_MEDIUM, 20);
+            poppinsSemiBold16 = getFont(Fonts.POPPINS_SEMI_BOLD, 16);
+            poppinsSemiBold18 = getFont(Fonts.POPPINS_SEMI_BOLD, 18);
         }
     }
 
@@ -67,6 +83,11 @@ public class FontManager {
         PRODUCT_SANS_REGULAR("ProductSans regular", "product_sans_regular.ttf"),
         PRODUCT_SANS_MEDIUM("ProductSans medium", "product_sans_medium.ttf"),
         TENACITY("Tenacity", "tenacity.ttf"),
+        // Poppins is SIL OFL 1.1, see fonts/POPPINS_LICENSE.txt. Latin subset, converted losslessly
+        // from the official @fontsource WOFF because Java's Font.createFont only accepts TTF/OTF.
+        POPPINS_REGULAR("Poppins", "poppins_regular.ttf"),
+        POPPINS_MEDIUM("Poppins Medium", "poppins_medium.ttf"),
+        POPPINS_SEMI_BOLD("Poppins SemiBold", "poppins_semibold.ttf"),
         MAPLESTORY("Maplestory", "MAPLESTORY_OTF_BOLD.OTF");
 
         @Getter

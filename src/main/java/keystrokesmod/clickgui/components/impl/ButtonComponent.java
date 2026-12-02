@@ -1,6 +1,7 @@
 package keystrokesmod.clickgui.components.impl;
 
 import keystrokesmod.Client;
+import keystrokesmod.utility.render.Glass;
 import keystrokesmod.clickgui.components.Component;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.setting.Setting;
@@ -69,13 +70,32 @@ public class ButtonComponent extends Component {
     }
 
     public void render() {
+        final float x = this.parent.categoryComponent.getX() + 4;
+        final float y = this.parent.categoryComponent.getY() + this.o;
+        final float w = this.parent.categoryComponent.gw() - 8;
+
+        // Toggle pill on the right, label on the left. The old rendering prefixed the label with
+        // "[+] " or "[-] ", which is a text hack standing in for a control; a real pill is both
+        // clearer and the single most "modern" element in a settings list.
+        final float pillW = 14f;
+        final float pillH = 7f;
+        final float pillX = x + w - pillW;
+        final float pillY = y + (12f - pillH) / 2f;
+
+        if (this.buttonSetting.isMethodButton) {
+            // Method buttons run an action and have no on/off state, so no pill.
+            Glass.surface(x, y, w, 12f, Glass.radius(Glass.RADIUS_ROW), Glass.INSET);
+        } else {
+            Glass.pill(pillX, pillY, pillW, pillH, this.buttonSetting.isToggled() ? 1f : 0f);
+        }
+
         GL11.glPushMatrix();
         GL11.glScaled(0.5D, 0.5D, 0.5D);
         getFont().drawString(
-                (this.buttonSetting.isMethodButton ? "[=]  " : (this.buttonSetting.isToggled() ? "[+]  " : "[-]  ")) + this.buttonSetting.getPrettyName(),
-                (float) ((this.parent.categoryComponent.getX() + 4) * 2),
-                (float) ((this.parent.categoryComponent.getY() + this.o + 4) * 2),
-                this.buttonSetting.isToggled() ? toggleColor : color,
+                this.buttonSetting.getPrettyName(),
+                (float) ((x + 3) * 2),
+                (float) ((y + 4) * 2),
+                Glass.textColor(this.buttonSetting.isToggled(), false),
                 false
         );
         GL11.glPopMatrix();

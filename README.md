@@ -7,7 +7,7 @@ client attaches through Forge's mixin system — no launcher patching, no separa
 
 - **Target**: Minecraft 1.8.9 / Forge `11.15.1.2318-1.8.9`
 - **Language**: Java 8 (see [JDK 8 is mandatory](#jdk-8-is-mandatory))
-- **Modules**: 88 registered across 7 categories (combat, render, movement, player, world, minigames, trash)
+- **Modules**: 94 registered across 8 categories (combat, render, movement, player, world, minigames, legit, trash)
 - **Arch**: mixin-injected event bus + reflective utility layer + runtime script engine
 
 ---
@@ -738,6 +738,32 @@ searge` lets the refmap translate it at build time.
 
 `ClickGui extends GuiScreen`. Thirteen files under `clickgui/`.
 
+### Design system
+
+Every surface — category panels, module rows, sliders, toggle pills, HUD rows, the watermark —
+draws through `utility/render/Glass`. It is the single place radii, fills and accent colour are
+decided, and the reason the UI reads as one client rather than several stitched together.
+
+- **Tokens** — `PANEL_GLASS` / `PANEL_SOLID`, `INSET`, `HOVER`, `LINE`, `TEXT`, `TEXT_DIM`, plus
+  `RADIUS_PANEL` / `RADIUS_ROW` / `RADIUS_PILL`. Colours are deliberately low-contrast so the accent
+  (always the user's theme gradient via `Theme.getGradient`) carries the identity.
+- **`Glass.card`** — shadow, optional blur, translucent fill, hairline edge, optional accent outline.
+- **`Glass.surface` / `progress` / `pill` / `line`** — nested surfaces, slider fills, toggles.
+- **Glass** reuses the existing `GaussianBlur` stencil path per panel, exactly as `MixinGuiButton`
+  and `CypherNewTargetHUD` already did, and falls back to an opaque card when the blur shader is
+  unavailable. Nothing is lost on a GPU that cannot compile it.
+- **Radii scale with the GUI scale factor** (`Glass.radius`), because a 10px radius at scale 2 is a
+  5px radius to the eye and reads as nearly square.
+
+Four settings on the `Gui` module tune it rather than hardcoding the look: `Glass`, `Shadows`,
+`Animations` and `Corner radius`.
+
+The old per-component constants (`translucentBackground`, `regularOutline`, `NEW_TOGGLE_HOVER_COLOR`
+and friends) and the `clientTheme` if/else branches that consumed them are gone from the drawing
+path; a component that still references them is drawing outside the design system and should be
+converted.
+
+
 ### Component tree
 
 - `IComponent` — interface, all methods defaulted except `getParent()`
@@ -905,18 +931,18 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 ## Module list
 
-**88 modules across 7 categories.** The old `legit` bucket (27 modules) was sorted into the real
+**97 modules across 8 categories.** The old `legit` bucket (27 modules) was sorted into the real
 categories below; every other pre-existing module now sits in `trash`. Nothing was deleted — the
 search box in the click GUI still finds everything. Four modules are enabled on startup:
 `AntiBot`, `Command chat`, `ClientTheme`, `Optimize` (all in `trash`).
 
-**combat (9)** — AuraLB, BlockPvP, BowAim, MurderMysteryV2, RightSpamLB, TriggerBot, VelocityLB,
-VelocityNew, WTap
+**combat (15)** — BackTrack, BlockPvP, BowAim, Critz, DelayKB, Freeze, JumpReset, LegitAura,
+MurderMysteryV2, RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
 
-**render (10)** — EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, ItemESP, ItemPhysics,
-ModuleNotification, NametagsLB, TracersLB
+**render (13)** — ArmorStandChams, EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info,
+ItemESP, ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
 
-**movement (2)** — SafewalkLB, ToggleSprint
+**movement (6)** — BHop, Phase, RepeatLB, SafewalkLB, SprintLB, ToggleSprint
 
 **player (1)** — AutoMine
 
@@ -947,6 +973,117 @@ they have not been maintained against the current API.
 ---
 
 ## Notable modules
+
+### Presets — set one thing, ignore the rest
+
+`Critz`, `Freeze`, `BackTrack` and `JumpReset` each open with a **Preset** dropdown
+(`Legit` / `Balanced` / `Rage` / `Custom`) and an **Advanced** toggle. With `Advanced` off you only
+see the preset plus the one behavioural choice that actually changes how the module feels (for
+`Freeze`, `Mode: Freeze` vs `Slow`; for `JumpReset`, `Trigger`). Every numeric knob is hidden behind
+`Advanced`, or behind `Custom`, which unlocks everything and stops the preset from overwriting your
+values. Presets apply on the first GUI frame after selection (`guiUpdate`), and the constructor
+defaults are the `Balanced` — or, for `Critz`, `Legit` — values, so the module is already usable
+before the dropdown is ever touched.
+
+This exists because the old `Freeze` and `BackTrack` shipped with every internal threshold visible at
+once, and a wall of sliders reads as "broken" rather than "configurable". The three presets are
+shapes, not skins: `Legit` never touches a packet or a check that would look unusual, `Balanced` is
+the default working setup, `Rage` spends obviousness for effect.
+
+### Critz
+
+Vanilla only crits while genuinely falling. `Critz` covers the two ways a player misses that window:
+on a grounded hit it jumps so the next swing is falling (`Auto`), or it cancels
+`AttackEntityEvent`, holds the hit and replays it through `Utils.attackEntityNoSwing` on the first
+tick that satisfies the crit predicate — releasing anyway after `Max wait` so a hit is never eaten.
+The replay is guarded by a `replaying` flag, otherwise the module would re-enter its own attack event
+and queue forever. `Sprint reset` drops the sprint flag on the replay for servers whose knockback
+window cares.
+
+### JumpReset
+
+Fires a jump the tick you take knockback, so you leave the hit already moving forward with sprint
+intact instead of sliding back. `PostVelocityEvent` arrives on netty, where calling `jump()` would
+touch the player from the wrong thread, so netty only classifies the packet and raises a flag; the
+jump itself is injected from `onUpdate`, which runs at `runTick` HEAD — the same window a spacebar
+press lands in. It refuses to jump in mid-air, ignores the pure vertical impulse a fall produces
+(damage, not a hit), and only fires with a live opponent in range. `Keep KB` below 100 scales the
+horizontal knockback on the pre-velocity event, which is real reduction, not a cosmetic change.
+
+### RepeatLB
+
+A route recorder and replayer: walk the path once in `Record`, switch to `Replay`, and it walks
+forever. A waypoint stores position, yaw, pitch and the jump/sneak/attack/use state of that tick, but
+replay does not blind-fire the recorded inputs — that drifts within seconds on any server with
+latency. Instead it steers the camera at the next waypoint every tick and presses forward, which
+re-derives the movement vector continuously, while the recorded jump and sneak flags reproduce the
+parts of the path that forward cannot infer. Movement is injected through `MoveInputEvent`, the same
+seam `Scaffold` and the speed modules use, so no physical key binding is touched or restored.
+
+Loop modes are `Once`, `Cycle` and `Ping-pong` (the shape most grind routes want). Waypoints advance
+on a horizontal radius plus a vertical window; a stuck timer skips a point that a placed block or a
+server push has made unreachable. Routes save to `keystrokes/repeatlb_route.json` through the
+`Save route` / `Load route` buttons, and `Show path` draws the loop in the world.
+
+### Packet-hold modules
+
+`DelayKB`, `BackTrack`, `Freeze` and the existing `Blink` fake-lag mode all sit on one idea: buffer
+packets, replay them in order, never drop or rewrite one. `DelayKB` delays the player's own
+`C03PacketPlayer` stream, `BackTrack` and `Freeze` hold an opponent's inbound position packets. All
+three keep-alive and transaction packets are exempt, because the server disconnects on a late keep
+alive and a transaction that misses its window breaks containers. The buffer refuses rather than
+drops once it is full, so a full queue degrades to "not lagging" instead of a permanent desync.
+
+`EntityPacketDelay` is shared by `BackTrack` and `Freeze`, and its position estimate is rebuilt from
+the queue rather than kept as a running sum. A rolling release hands back only the packets whose
+deadline passed, so a sum that is zeroed on "anything was released" loses the deltas of every packet
+still held; recomputing walks the held packets in arrival order, which also means a teleport in the
+middle re-bases what follows it instead of being averaged with the deltas before it.
+
+### LegitAura
+
+`LegitAura` is the aura version of a triggerbot: the aim leads and the attack follows. Where
+`AuraLB` fires as soon as a target is in range with the aim roughly on them, `LegitAura` sends
+nothing until a deliberately narrow ray, cast down the angle actually being transmitted, lands on
+the hitbox — with a randomised reaction delay between the crosshair arriving and the click. The
+separation is the point: a crosshair that lands and fires in the same tick, every tick, is the most
+obvious aura signature there is.
+
+Every aim step is quantised to the granularity the player's own mouse sensitivity could produce
+(`GCD`), and the flick mode accelerates in, eases out and stops short before correcting, because a
+constant-speed sweep is the second most obvious one. The trigger ray is capped at vanilla's 3.0
+blocks by default; `Extra reach` extends it by up to one more, off by default and starting at 0.2,
+because the eye-to-hitbox distance is a value servers measure on every attack they receive. Swings
+are skipped while the target's 1.8 hurt-immunity window is open, since the server discards those
+hits anyway. W-tap, sprint reset and jump reset are key states and flags — no packets are
+cancelled or fabricated.
+
+### Nametags
+
+`NametagsLB` keeps players on vanilla's `RenderLivingEvent.Specials.Pre` hook, which is the only
+place a player's tag can be replaced in place. Mobs cannot use it: vanilla only asks for a nametag
+when the entity already has a custom name, so an unnamed zombie never produces an event. Mobs are
+therefore drawn from `Render3DEvent`, projecting each mob's head to screen space and drawing the text
+in the 2D pass. The mob group has its own `Mobs` toggle, an optional `Named mobs only` filter, and a
+separate `Mob range` (24 blocks by default) — on a mob-heavy server they outnumber players by an
+order of magnitude and need their own budget. Armour stands are excluded because they are scenery.
+
+### Visual-only modules
+
+`SlowSwing` and `BHop` change nothing that leaves the client. `SlowSwing` stretches
+`getArmSwingAnimationEnd()` through the `SwingAnimationEvent` hook, which is read by the first-person
+renderer and by nothing else; the `C0APacketAnimation` sent to the server is untouched, so attack
+rate is unchanged. `BHop` translates and rolls the model in `RenderPlayerEvent.Pre`, filtered to
+`mc.thePlayer`, so motion, position and packets are all identical to vanilla.
+
+### Info
+
+`Info` reports the registry name of whatever the crosshair is on: blocks via
+`Block.blockRegistry.getNameForObject` (`minecraft:diamond_ore`), dropped items via
+`Item.getRegistryName()`, and entities via `EntityList.getEntityString` (`minecraft:Creeper` —
+1.8 has no registry ids for entities, the class-string mapping is the id). The crosshair ray is cast
+by the module rather than read from `mc.objectMouseOver`, so it keeps working with reach or rotation
+modules active.
 
 ### `MurderMysteryV2`
 
@@ -979,11 +1116,29 @@ target range, placement range, and both slot numbers are configurable.
 
 ### `BowAim`
 
+BowAim aims the bow rather than the crosshair: the arrow drops after it leaves the bow, and the drop
+grows with distance, so pointing straight at a target misses by more the further away it is. Instead
+of that it searches for the pitch whose simulated flight actually passes through the target's
+hitbox — coarse one-degree steps from 89° down to −29°, then a tenth-of-a-degree refine around the
+closest miss — flying a virtual arrow with vanilla's `0.99` drag and `-0.05` gravity and testing the
+whole movement segment so a fast arrow cannot tunnel through a narrow hitbox. The draw is scaled to
+the same problem: a longer shot gets a longer draw between `Min charge` and `Max charge`, because a
+weak arrow sags into the ground before it arrives. Movement is led by the estimated flight time, and
+the shot is released only once the head is within `Release accuracy` degrees of the solution. `Target`
+picks either the nearest valid enemy or whichever one the crosshair is already closest to.
+
 With `Attack` enabled (the default), BowAim waits for the bow's actual charge time, then releases the
 use key so vanilla fires the arrow. It accounts for the game's remaining-use-time counter, observes
 the shot delay, and does not try to auto-fire without arrows unless in creative mode or using Infinity. Turn `Attack`
 off for aim-only mode and manual firing. `RightSpamLB` stands down while BowAim manages a bow so its
 clicks cannot cancel a charge.
+
+`Preview` draws the arc that was solved, before the arrow is released. It is not a second
+simulation: the same flight model the solver searches with is run once more with a vertex list
+attached, so the line cannot describe a different shot from the one that will be taken, and it is
+green when that arc ends inside the target's box and amber when nothing lands. `Trajectories` draws
+the flight of whatever is held down the camera's angle; this draws the angle the module will
+actually use, which on a fully solved long shot is well above where the bow is pointing.
 
 ### `AuraLB`
 
@@ -1062,11 +1217,68 @@ turn the camera and, by default, only acts while the player already has a moveme
 
 Using ordinary key inputs does not mean a server permits these assists; check that server's rules.
 
+### `Phase`
+
+Walks through solid blocks. 1.8.9 makes that awkward: `noClip` is a public field on `Entity` and
+`moveEntity` honours it by moving the bounding box with no collision test at all, but
+`EntityPlayer.onUpdate` opens with `this.noClip = this.isSpectator()` **every tick**, so a value set
+once and forgotten is gone before movement is considered. The window that reset leaves open is the
+one used here — `PreMoveEvent` is posted at the head of `moveEntityWithHeading`, which is after the
+reset and upstream of the `moveEntity` call in every branch of that method, and `MoveEvent` wraps the
+displacement itself. The flag is raised in both, and once more on `PreUpdateEvent` for the ticks where
+no movement hook fires at all because the player is standing still inside a wall.
+
+Nothing is teleported and no packet is rewritten: the client integrates with vanilla's own
+collision-free path, so the position it sends is the position it has. `Gravity` is on by default
+because `noClip` skips collision and nothing else — walking off a ledge still drops, and the void
+still kills. Turning it off holds height instead, which is the one setting that turns this into a fly
+module, so it is not the default.
+
+`Vclip` is the fallback for servers where touching the movement path is not worth it: one vertical
+teleport of `Clip distance` blocks per enable, rather than a repeated one, since repeating it every
+tick would just be a vertical fly. It is honest about being visible in the packet stream — it is the
+mode that does not depend on a tick-order assumption holding somewhere out of sight.
+
+### `SprintLB`
+
+Sprints by holding the sprint key, not by setting the sprint flag. The difference is the whole point:
+`isSprinting()` is what `onUpdateWalkingPlayer` turns into a `START_SPRINTING` entity action, so
+a module that forces the flag produces sprint behaviour no key press ever produced, and one that keeps
+clearing it produces a stop/start pattern no hand produces either. `SprintLB` decides each tick whether
+a player holding sprint would be sprinting — vanilla's own food, blindness and forward-input rules,
+then its own ground/air/sneak/item switches — and holds the binding when they would. Vanilla's sprint
+path then runs untouched, and the module writes no packets at all.
+
+It re-asserts the press every tick because `ToggleSprint`, `WTap` and `VelocityLB` drive the same
+binding, and it restores the real hardware state on release rather than a blanket false, so a manual
+sprint survives the toggle. The settings (`While on ground`, `While in air`, `While sneaking`,
+`While using item`, `Only while moving`) only decide when the key stays down; none of them force a
+state vanilla has refused, because that is the pattern this module exists to avoid.
+
 ### `WTap`
 
 Drops `W` for a few milliseconds after a hit and re-presses it, which re-sends the sprint state
 and lines the next attack up with the knock-back bonus, then optionally flicks sideways. Modes:
 `W tap`, `W + strafe`, `S tap`, `Combo`.
+
+### `ArmorStandChams`
+
+Draws armour stands through walls as a silhouette rather than a box. A box says where a hitbox is; a
+stand on a lobby server is usually furniture — a shop hologram, a mannequin, decoration in spawn — so
+what you actually want is the model itself, which is why this redraws each stand's own model with the
+depth test off instead of outlining it.
+
+The redraw goes through `RenderManager#getEntityRenderObject` rather than a private renderer field,
+with the entity's interpolated position and the same rotate/scale matrix vanilla uses, so the
+silhouette sits exactly on the stand and works with whatever `RenderArmorStand` the client has. A
+stand whose renderer is missing is skipped instead of throwing out of the 3D pass. `Style` picks a
+flat `Solid` fill or a traced `Outline`; `Opacity` and `Line width` only affect the one in use.
+`Range` is 48 blocks by default, which is what keeps this cheap on a hub with dozens of stands.
+
+`Show ghost stands` is off by default and exists because many servers hide holograms by spawning
+invisible stands, which are still real entities. `Only behind walls` filters out stands that are
+already visible if you want the silhouette purely as a wall-piercing cue. This is a render module: it
+draws, it does not touch the entity, its hitbox, or anything sent to the server.
 
 ### `EspCorners` and `GeneratorESP`
 
