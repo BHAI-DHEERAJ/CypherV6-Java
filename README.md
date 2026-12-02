@@ -931,7 +931,7 @@ setting, bind and profile. Safe to delete while the game is closed.
 
 ## Module list
 
-**97 modules across 8 categories.** The old `legit` bucket (27 modules) was sorted into the real
+**98 modules across 8 categories.** The old `legit` bucket (27 modules) was sorted into the real
 categories below; every other pre-existing module now sits in `trash`. Nothing was deleted — the
 search box in the click GUI still finds everything. Four modules are enabled on startup:
 `AntiBot`, `Command chat`, `ClientTheme`, `Optimize` (all in `trash`).
@@ -939,8 +939,9 @@ search box in the click GUI still finds everything. Four modules are enabled on 
 **combat (15)** — BackTrack, BlockPvP, BowAim, Critz, DelayKB, Freeze, JumpReset, LegitAura,
 MurderMysteryV2, RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
 
-**render (13)** — ArmorStandChams, EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info,
-ItemESP, ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
+**render (14)** — ArmorStandChams, EntityESP, EspCorners, FirstPersonSpeedVisuals, FreecamLB,
+Freelook, GeneratorESP, Info, ItemESP, ItemPhysics, ModuleNotification, NametagsLB, SlowSwing,
+TracersLB
 
 **movement (6)** — BHop, Phase, RepeatLB, SafewalkLB, SprintLB, ToggleSprint
 

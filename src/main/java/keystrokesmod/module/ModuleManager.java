@@ -59,6 +59,7 @@ public class ModuleManager {
     public static NoCameraClip noCameraClip;
     public static CustomName customName;
     public static CustomFOV customFOV;
+    public static FirstPersonSpeedVisuals firstPersonSpeedVisuals;
     public static NoBackground noBackground;
     public static Particles particles;
     public static RecordClick recordClick;
@@ -170,6 +171,7 @@ public class ModuleManager {
         this.addModule(customCape = new CustomCape());
         this.addModule(customName = new CustomName());
         this.addModule(customFOV = new CustomFOV());
+        this.addModule(firstPersonSpeedVisuals = new FirstPersonSpeedVisuals());
         this.addModule(freeLook = new FreeLook());
         this.addModule(freelook = new Freelook());
         this.addModule(hud = new HUD());

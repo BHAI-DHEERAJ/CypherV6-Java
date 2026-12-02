@@ -4,6 +4,7 @@ import keystrokesmod.Client;
 import keystrokesmod.event.render.Render2DEvent;
 import keystrokesmod.event.render.Render3DEvent;
 import keystrokesmod.module.ModuleManager;
+import keystrokesmod.module.impl.render.FirstPersonSpeedVisuals;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GlStateManager;
@@ -27,8 +28,7 @@ import static keystrokesmod.Client.mc;
 
 @SuppressWarnings("UnresolvedMixinReference")
 @Mixin(EntityRenderer.class)
-public abstract class MixinEntityRenderer {
-    @Shadow
+public abstract class MixinEntityRenderer {    @Shadow
     private float thirdPersonDistance;
     @Shadow
     private float thirdPersonDistanceTemp;
@@ -36,6 +36,18 @@ public abstract class MixinEntityRenderer {
     private boolean cloudFog;
 
     @Shadow protected abstract void setupCameraTransform(float p_setupCameraTransform_1_, int p_setupCameraTransform_2_);
+
+    /**
+     * Camera-only speed visuals.
+     *
+     * <p>Applied on the way out of {@code orientCamera} because that method is the one call shared
+     * by the world pass and the first-person hand pass; hooking the world pass alone would leave
+     * the hand frozen while the horizon moved.</p>
+     */
+    @Inject(method = "orientCamera", at = @At("RETURN"))
+    public void firstPersonSpeedVisuals(float partialTicks, CallbackInfo ci) {
+        FirstPersonSpeedVisuals.applyCameraTransform(partialTicks);
+    }
 
     /**
      * @author strangerrrs
