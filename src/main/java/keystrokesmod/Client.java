@@ -96,10 +96,11 @@ public final class Client {
                 Utils.sendMessageAnyWay("&cThere was an error, relaunch the game.");
                 Reflection.sendMessage = false;
             }
-            Module lastModule = null;
-            try {
-                for (Module module : getModuleManager().getModules()) {
-                    lastModule = module;
+            for (Module module : getModuleManager().getModules()) {
+                // One module per try block, not one try for the whole list. A module that throws
+                // used to abort the loop, so every module registered after it silently stopped
+                // updating for that tick - one broken module took the rest of the client with it.
+                try {
                     if (mc.currentScreen instanceof ClickGui) {
                         module.guiUpdate();
                     }
@@ -107,12 +108,8 @@ public final class Client {
                     if (module.isEnabled()) {
                         module.onUpdate();
                     }
-                }
-            } catch (Throwable e) {
-                if (lastModule != null) {
-                    Utils.handleException(e, String.format("update module '%s'", lastModule.getName()), "client global");
-                } else {
-                    Utils.handleException(e);
+                } catch (Throwable e) {
+                    Utils.handleException(e, String.format("update module '%s'", module.getName()), "client global");
                 }
             }
         }
@@ -125,27 +122,32 @@ public final class Client {
 
     @EventListener
     public void onRender2D(Render2DEvent event) {
-        try {
-            if (Utils.nullCheck()) {
-                for (Module module : getModuleManager().getModules()) {
-                    if (mc.currentScreen == null && module.canBeEnabled()) {
-                        module.keybind();
-                    }
-                }
-                synchronized (Client.profileManager.profiles) {
-                    for (Profile profile : Client.profileManager.profiles) {
-                        if (mc.currentScreen == null) {
-                            profile.getModule().keybind();
-                        }
-                    }
-                }
-                for (Module module : Client.scriptManager.scripts.values()) {
-                    if (mc.currentScreen == null) {
-                        module.keybind();
-                    }
-                }
+        // Same rule as the tick loop: one bind poll per module, isolated. A module whose bind check
+        // throws must not stop every module after it from ever seeing its key.
+        if (!Utils.nullCheck() || mc.currentScreen != null) {
+            return;
+        }
+
+        for (Module module : getModuleManager().getModules()) {
+            if (module.canBeEnabled()) {
+                pollKeybind(module);
             }
-        } catch (Throwable ignored) {
+        }
+        synchronized (Client.profileManager.profiles) {
+            for (Profile profile : Client.profileManager.profiles) {
+                pollKeybind(profile.getModule());
+            }
+        }
+        for (Module module : Client.scriptManager.scripts.values()) {
+            pollKeybind(module);
+        }
+    }
+
+    private static void pollKeybind(Module module) {
+        try {
+            module.keybind();
+        } catch (Throwable e) {
+            Utils.handleException(e, String.format("checking keyBind for module '%s'", module.getName()));
         }
     }
 

@@ -75,6 +75,7 @@ public class RepeatLB extends Module {
     private final File file;
 
     private int tick;
+    private int lastMode = -1;
     private int sampleCounter;
     private int index;
     private int direction = 1;
@@ -89,6 +90,9 @@ public class RepeatLB extends Module {
     private float replayStrafe;
     private boolean replayJumpNow;
     private boolean replaySneakNow;
+
+    /** True while this module is holding the sprint flag, so it can give it back. */
+    private boolean forcedSprint;
 
     public RepeatLB() {
         super("RepeatLB", category.movement,
@@ -138,27 +142,41 @@ public class RepeatLB extends Module {
 
     @Override
     public void onEnable() {
-        finished = false;
-        index = 0;
-        direction = 1;
-        stuckCounter = 0;
-        stuckGrace = 0;
+        startRun();
 
         if (mode.getInput() == MODE_RECORD) {
             if (clearOnRecord.isToggled()) {
                 route.clear();
             }
-            tick = 0;
-            sampleCounter = 0;
             Utils.sendMessage("&aRepeatLB recording" + (clearOnRecord.isToggled() ? " (cleared)" : " (appending)"));
-        } else {
-            if (route.isEmpty()) {
-                Utils.sendMessage("&cRepeatLB: no route. Record one first.");
-            } else if (mc.thePlayer != null) {
-                lastX = mc.thePlayer.posX;
-                lastZ = mc.thePlayer.posZ;
-                Utils.sendMessage("&aRepeatLB replaying " + route.size() + " points");
-            }
+        } else if (route.isEmpty()) {
+            Utils.sendMessage("&cRepeatLB: no route. Record one first.");
+        } else if (mc.thePlayer != null) {
+            Utils.sendMessage("&aRepeatLB replaying " + route.size() + " points");
+        }
+    }
+
+    /**
+     * Puts every piece of run state back to the start of a fresh pass.
+     *
+     * <p>Called on enable and whenever the mode setting changes. Without the second case, switching
+     * from Record to Replay mid-session left the index wherever recording had reach and the player
+     * mid-route, so the first replay tick steered at a point far behind.</p>
+     */
+    private void startRun() {
+        finished = false;
+        index = 0;
+        direction = 1;
+        stuckCounter = 0;
+        stuckGrace = 0;
+        tick = 0;
+        sampleCounter = 0;
+        lastMode = (int) mode.getInput();
+        clearReplayInputs();
+
+        if (mc.thePlayer != null) {
+            lastX = mc.thePlayer.posX;
+            lastZ = mc.thePlayer.posZ;
         }
     }
 
@@ -186,6 +204,12 @@ public class RepeatLB extends Module {
     @Override
     public void onUpdate() {
         tick++;
+
+        // The Mode setting can be flipped while the module stays enabled. Treat that as a new run
+        // instead of inheriting an index from the other mode.
+        if (lastMode != (int) mode.getInput()) {
+            startRun();
+        }
 
         if (!Utils.nullCheck()) {
             clearReplayInputs();
@@ -273,6 +297,7 @@ public class RepeatLB extends Module {
 
         if (horizontal > sprintDistance.getInput() && !replaySneakNow) {
             mc.thePlayer.setSprinting(true);
+            forcedSprint = true;
         }
 
         if (replayClicks.isToggled()) {
@@ -367,6 +392,16 @@ public class RepeatLB extends Module {
         replayStrafe = 0.0F;
         replayJumpNow = false;
         replaySneakNow = false;
+
+        // Replay is the only thing here that turns sprint on, and nothing was turning it back off:
+        // finishing a route, or switching the module off mid-route, left the client sprinting with
+        // no input behind it.
+        if (forcedSprint) {
+            forcedSprint = false;
+            if (Utils.nullCheck() && mc.thePlayer.isSprinting()) {
+                mc.thePlayer.setSprinting(false);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ render
