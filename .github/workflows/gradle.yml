@@ -55,9 +55,10 @@ jobs:
       run: ./gradlew build --stacktrace
       
     - name: Send JAR to Discord Webhook
-      # Push only, and only when the secret is actually configured. Without the second half the
-      # step curls an empty URL, exits 2, and takes the build and the artifact upload down with it.
-      if: github.event_name == 'push' && secrets.DISCORD_WEBHOOK_URL != ''
+      # Secrets cannot be referenced in an `if:` expression, so the "is the webhook configured"
+      # check lives in the shell instead. Without it the step curls an empty URL, exits 2, and
+      # takes the build and the artifact upload down with it.
+      if: github.event_name == 'push'
       continue-on-error: true
       env:
         DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -70,7 +71,13 @@ jobs:
         GIT_COMMIT_ID: ${{ github.event.head_commit.id }}
         GIT_COMMIT_COMMENT_COUNT: ${{ github.event.head_commit.comment_count }}
       run: |
-        JAR_PATH=$(find build/libs -name "*.jar" | head -n 1)
+        if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+          echo "DISCORD_WEBHOOK_URL is not configured; skipping upload."
+          exit 0
+        fi
+        JAR_PATH=$(find build/libs -maxdepth 1 -name "*.jar" \
+                     ! -name "*-sources.jar" ! -name "*-dev.jar" ! -name "*-javadoc.jar" \
+                     | head -n 1)
         if [ -z "$JAR_PATH" ]; then
           echo "No JAR file found"
           exit 1
