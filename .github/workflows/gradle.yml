@@ -14,12 +14,14 @@ on:
       - '**.json'
       - 'gradle**'
       - 'build.gradle'
+      - '.github/workflows/**'
   pull_request:
     paths:
       - '**.java'
       - '**.json'
       - 'gradle**'
       - 'build.gradle'
+      - '.github/workflows/**'
   # Makes it possible to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -53,7 +55,10 @@ jobs:
       run: ./gradlew build --stacktrace
       
     - name: Send JAR to Discord Webhook
-      if: github.event_name == 'push' # Only send to Discord on push events
+      # Push only, and only when the secret is actually configured. Without the second half the
+      # step curls an empty URL, exits 2, and takes the build and the artifact upload down with it.
+      if: github.event_name == 'push' && secrets.DISCORD_WEBHOOK_URL != ''
+      continue-on-error: true
       env:
         DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         GITHUB_SHA: ${{ github.sha }}
@@ -78,12 +83,25 @@ jobs:
           
     - name: Find Correct JAR
       id: findjar
+      if: always()
       run: |
-        output="$(find build/libs/ ! -name "*-sources.jar" -type f -printf "%f\n")"
-        echo "::set-output name=jarname::$output"
-        
+        # -sources and -dev jars are not shippable; pick the built mod jar only.
+        JAR=$(find build/libs -maxdepth 1 -type f -name '*.jar' \
+              ! -name '*-sources.jar' ! -name '*-dev.jar' ! -name '*-javadoc.jar' \
+              | head -n 1)
+        if [ -z "$JAR" ]; then
+          echo "No shippable jar in build/libs"
+          ls -la build/libs || true
+          exit 1
+        fi
+        echo "jarname=$(basename "$JAR")" >> "$GITHUB_OUTPUT"
+        echo "Selected $JAR"
+
     - name: Upload Build Artifacts
+      if: always() && steps.findjar.outputs.jarname != ''
       uses: actions/upload-artifact@v4
       with:
         name: ${{ steps.findjar.outputs.jarname }}
         path: build/libs/${{ steps.findjar.outputs.jarname }}
+        if-no-files-found: error
+        retention-days: 30
