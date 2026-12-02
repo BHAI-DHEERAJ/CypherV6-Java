@@ -56,7 +56,10 @@ public class ProfileManager {
     }
 
     public void updateLatest() {
-        saveToLatest(fromCurrentState(-1));
+        // 0, not -1: the auto-snapshot profile is never meant to have a hotkey, and 0 is the value
+        // this client already treats as "unbound". Writing -1 here produced a profile module whose
+        // bind was outside the key buffer, which threw on the first frame of every launch.
+        saveToLatest(fromCurrentState(0));
     }
 
     private @NotNull JsonObject fromCurrentState(int keyBind) {
@@ -382,6 +385,11 @@ public class ProfileManager {
 
                     if (profileJson.has("keybind")) {
                         keybind = profileJson.get("keybind").getAsInt();
+                        // Older snapshots stored -1 for "no bind", which is not a key code. Clamp on
+                        // the way in so a stale file cannot produce an unpressable, throwing module.
+                        if (!Module.isValidKeybind(keybind)) {
+                            keybind = 0;
+                        }
                     }
 
                     Profile profile = new Profile(profileName, keybind);

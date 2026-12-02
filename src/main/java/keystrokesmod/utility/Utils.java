@@ -69,6 +69,10 @@ public final class Utils {
     public static HashSet<String> enemies = new HashSet<>();
     public static final Logger log = LogManager.getLogger();
 
+    /** Minimum gap between two chat reports of the same exception, and the repeat counter behind it. */
+    private static final long EXCEPTION_REPORT_INTERVAL_MS = 10_000L;
+    private static final Map<String, long[]> recentExceptions = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static boolean addEnemy(@NotNull String name) {
         if (enemies.add(name.toLowerCase())) {
             Utils.sendMessage("&7Added &cenemy&7: &b" + name);
@@ -1232,22 +1236,45 @@ public final class Utils {
 
     public static void handleException(@NotNull Throwable e, String action, String exceptionWhere) {
         try {
+            // An exception thrown from a render or packet hook fires on every frame or every packet,
+            // so an unthrottled report turns one broken class into hundreds of identical chat lines
+            // and buries whatever the player actually said. Report the first occurrence, then the
+            // next one after the interval with a count of what was swallowed in between.
+            final String key = e.getClass().getName() + '\u0000' + action + '\u0000' + exceptionWhere
+                    + '\u0000' + e.getMessage();
+            final long now = System.currentTimeMillis();
+
+            if (recentExceptions.size() > 256) {
+                recentExceptions.clear();
+            }
+
+            final long[] state = recentExceptions.computeIfAbsent(key, k -> new long[]{0L, 0L});
+            final String suppressed;
+            synchronized (state) {
+                if (now - state[0] < EXCEPTION_REPORT_INTERVAL_MS) {
+                    state[1]++;
+                    return;
+                }
+                suppressed = state[1] > 0
+                        ? String.format(" %s(%d more since the last report)", ChatFormatting.GRAY, state[1])
+                        : "";
+                state[0] = now;
+                state[1] = 0L;
+            }
+
+            final String message = String.format("%sUnexpected '%s%s%s' while '%s%s%s' in '%s%s%s': %s%s%s%s.",
+                    ChatFormatting.RED,
+                    ChatFormatting.AQUA, e.getClass().getSimpleName(), ChatFormatting.RED,
+                    ChatFormatting.RESET, action, ChatFormatting.RED,
+                    ChatFormatting.RESET, exceptionWhere, ChatFormatting.RED,
+                    ChatFormatting.RESET, e.getMessage(), ChatFormatting.RED,
+                    suppressed
+            );
+
             if (e instanceof NullPointerException) {
-                Utils.sendMessage(String.format("%sUnexpected '%s%s%s' while '%s%s%s' in '%s%s%s': %s%s%s.",
-                        ChatFormatting.RED,
-                        ChatFormatting.AQUA, e.getClass().getSimpleName(), ChatFormatting.RED,
-                        ChatFormatting.RESET, action, ChatFormatting.RED,
-                        ChatFormatting.RESET, exceptionWhere, ChatFormatting.RED,
-                        ChatFormatting.RESET, e.getMessage(), ChatFormatting.RED
-                ));
+                Utils.sendMessage(message);
             } else {
-                Utils.sendMessageAnyWay(String.format("%sUnexpected '%s%s%s' while '%s%s%s' in '%s%s%s': %s%s%s.",
-                        ChatFormatting.RED,
-                        ChatFormatting.AQUA, e.getClass().getSimpleName(), ChatFormatting.RED,
-                        ChatFormatting.RESET, action, ChatFormatting.RED,
-                        ChatFormatting.RESET, exceptionWhere, ChatFormatting.RED,
-                        ChatFormatting.RESET, e.getMessage(), ChatFormatting.RED
-                ));
+                Utils.sendMessageAnyWay(message);
             }
         } catch (Throwable ignored) {
         }

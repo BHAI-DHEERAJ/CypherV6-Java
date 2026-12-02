@@ -22,6 +22,11 @@ import scala.reflect.internal.util.WeakHashSet;
 import java.util.ArrayList;
 
 public class Module {
+    /** Mouse buttons are stored as this offset plus the button index. */
+    private static final int MOUSE_BASE = 1000;
+    /** LWJGL's keyboard state buffer is 256 entries wide; anything past it is not a keyboard key. */
+    private static final int MAX_KEY_CODE = 255;
+
     protected static Minecraft mc;
     @Getter
     protected final ArrayList<Setting> settings;
@@ -55,7 +60,7 @@ public class Module {
         this.moduleName = moduleName;
         this.prettyName = moduleName;
         this.moduleCategory = moduleCategory;
-        this.keycode = keycode;
+        this.keycode = isValidKeybind(keycode) ? keycode : 0;
         this.toolTip = toolTip;
         this.enabled = false;
         mc = Minecraft.getMinecraft();
@@ -79,18 +84,23 @@ public class Module {
     }
 
     public void keybind() {
-        if (this.keycode != 0) {
-            try {
-                if (!this.isToggled && (this.keycode >= 1000 ? Mouse.isButtonDown(this.keycode - 1000) : Keyboard.isKeyDown(this.keycode))) {
-                    this.toggle();
-                    this.isToggled = true;
-                } else if ((this.keycode >= 1000 ? !Mouse.isButtonDown(this.keycode - 1000) : !Keyboard.isKeyDown(this.keycode))) {
-                    this.isToggled = false;
-                }
-            } catch (Exception e) {
-                Utils.handleException(e, String.format("checking keyBind for module '%s'", this.getName()));
-                this.keycode = 0;
+        if (!isValidKeybind(this.keycode)) {
+            return;
+        }
+
+        try {
+            final int key = this.keycode;
+            final boolean down = key >= MOUSE_BASE
+                    ? Mouse.isButtonDown(key - MOUSE_BASE)
+                    : Keyboard.isKeyDown(key);
+
+            if (down && !this.isToggled) {
+                this.toggle();
             }
+            this.isToggled = down;
+        } catch (Exception e) {
+            Utils.handleException(e, String.format("checking keyBind for module '%s'", this.getName()));
+            this.keycode = 0;
         }
     }
 
@@ -247,8 +257,28 @@ public class Module {
     public void guiButtonToggled(ButtonSetting b) {
     }
 
+    /**
+     * True when {@code keycode} names an input device that actually exists.
+     *
+     * <p>The sentinels matter here. This client stores "no bind" as {@code 0}, but profiles write
+     * their top-level bind as {@code -1} and a saved config can carry anything a previous version
+     * wrote. Nothing used to check, so a persisted {@code -1} reached {@code Keyboard.isKeyDown} on
+     * the first frame and threw {@code IndexOutOfBoundsException} out of the 256-entry key state
+     * buffer. One bad number in a JSON file should cost a bind, not a chat message on every launch.
+     */
+    public static boolean isValidKeybind(int keycode) {
+        if (keycode >= MOUSE_BASE) {
+            final int button = keycode - MOUSE_BASE;
+            final int count = Mouse.getButtonCount();
+            // Before the display exists the count is 0, so fall back to a plausible ceiling rather
+            // than wiping every stored mouse bind on a headless or pre-window code path.
+            return button >= 0 && button < (count > 0 ? count : 16);
+        }
+        return keycode > 0 && keycode <= MAX_KEY_CODE;
+    }
+
     public void setBind(int keybind) {
-        this.keycode = keybind;
+        this.keycode = isValidKeybind(keybind) ? keybind : 0;
     }
 
     public enum category {
