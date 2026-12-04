@@ -936,19 +936,23 @@ categories below; every other pre-existing module now sits in `trash`. Nothing w
 search box in the click GUI still finds everything. Four modules are enabled on startup:
 `AntiBot`, `Command chat`, `ClientTheme`, `Optimize` (all in `trash`).
 
-**combat (12)** — BackTrack, BlockPvP, BowAim, DelayKB, Freeze, LegitAura, MurderMysteryV2,
-RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
+**combat (13)** — BackTrack, BlockPvP, BowAim, DelayKB, Freeze, KnockbackDelay, LegitAura,
+MurderMysteryV2, RightSpamLB, TriggerBot, VelocityLB, VelocityNew, WTap
 
-**render (13)** — ArmorStandChams, EntityESP, EspCorners, FreecamLB, Freelook, GeneratorESP, Info,
-ItemESP, ItemPhysics, ModuleNotification, NametagsLB, SlowSwing, TracersLB
+**render (19)** — Animator, ArmorStandChams, Derp, EntityESP, EspCorners, FreecamLB, Freelook,
+GeneratorESP, HudChat, HudLB, Info, ItemESP, ItemPhysics, ModuleNotification, NametagsLB, SlowSwing,
+SwingModel, TracersLB, Trajectories
 
-**movement (5)** — BHop, Phase, SafewalkLB, SprintLB, ToggleSprint
+**movement (6)** — BHop, Phase, RepeatLB, SafewalkLB, SprintLB, ToggleSprint
 
-**player (1)** — AutoMine
+**player (2)** — AutoMine, FakeLag
 
 **world (6)** — AutoParkour, AutoTower, BedBreakerLB, BedDefenderLB, CoverWall, GigaLB
 
 **minigames (1)** — Murder Mystery
+
+Note that `AuraLB` sits in its own `legit` category, which is not one of the panels listed above; it
+is reachable through the GUI search box like everything else.
 
 **trash (59)** — every module that was not part of the curated `legit` set, kept as-is:
 AutoClicker, KillAura, LBAura, RageBot, Reach, HitBox, HitSelect, Fly, Speed, Sprint, InvMove,
