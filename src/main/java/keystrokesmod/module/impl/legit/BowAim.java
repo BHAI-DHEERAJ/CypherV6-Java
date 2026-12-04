@@ -69,6 +69,10 @@ public class BowAim extends Module {
     private static final double MIN_FIRE_POWER = 0.1D;
     /** How long a virtual arrow is followed before a pitch is given up on. */
     private static final int MAX_FLIGHT_STEPS = 200;
+    /** Vanilla drops the arrow spawn this far below the eye: {@code EntityArrow}'s constructor. */
+    private static final double EYE_DROP = 0.10000000149011612D;
+    /** And steps it back this far along the view direction, which is the hand. */
+    private static final double HAND_OFFSET = 0.16D;
     /** Ticks to wait for the use key to land before assuming the draw will not start. */
     private static final int PRESS_GRACE_TICKS = 3;
     /** Points kept for the preview arc. Past this the line is longer than any useful shot. */
@@ -395,7 +399,7 @@ public class BowAim extends Module {
             return 0.0F;
         }
 
-        net.minecraft.util.Vec3 eye = mc.thePlayer.getPositionEyes(1.0F);
+        net.minecraft.util.Vec3 eye = launchPoint();
         AxisAlignedBB box = aimBox(target, predictedTarget);
 
         float bestPitch = 0.0F;
@@ -424,6 +428,23 @@ public class BowAim extends Module {
             }
         }
         return bestPitch;
+    }
+
+    /**
+     * Where vanilla actually spawns the arrow.
+     *
+     * <p>Not the eye. {@code EntityArrow} is placed at the shooter's eye minus {@code 0.1}, then
+     * stepped back along the view direction by {@code 0.16}, and the whole flight is integrated from
+     * there. Solving from the eye points the bow about 0.16 blocks too far forward, which at 30 blocks
+     * is a third of a degree — enough to clear a shoulder instead of hitting it.</p>
+     */
+    private net.minecraft.util.Vec3 launchPoint() {
+        net.minecraft.util.Vec3 eye = mc.thePlayer.getPositionEyes(1.0F);
+        float yawRad = mc.thePlayer.rotationYaw / 180.0F * (float) Math.PI;
+        return new net.minecraft.util.Vec3(
+                eye.xCoord - MathHelper.cos(yawRad) * HAND_OFFSET,
+                eye.yCoord - EYE_DROP,
+                eye.zCoord - MathHelper.sin(yawRad) * HAND_OFFSET);
     }
 
     /**
@@ -529,7 +550,7 @@ public class BowAim extends Module {
             return;
         }
 
-        net.minecraft.util.Vec3 eye = mc.thePlayer.getPositionEyes(1.0F);
+        net.minecraft.util.Vec3 eye = launchPoint();
         double miss = fly(eye, yaw, pitch, speed, aimBox(target, predictedTarget), this.previewPoints);
         this.previewConnects = miss <= 0.0D;
     }

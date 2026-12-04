@@ -4,7 +4,6 @@ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import keystrokesmod.module.impl.other.SlotHandler;
 import keystrokesmod.module.impl.world.AntiBot;
 import keystrokesmod.script.classes.Vec3;
-import keystrokesmod.utility.Utils;
 import lombok.Getter;
 import lombok.var;
 import net.minecraft.client.entity.EntityPlayerSP;
@@ -24,11 +23,21 @@ import static keystrokesmod.Client.mc;
 /**
  * Simulates where the held throwable or arrow will land, and what it will hit first.
  *
- * <p>Vanilla's trajectory maths is split across three places: the bow scales speed by draw time and
- * applies {@code 0.99}/{@code -0.05}, the potion applies {@code 0.99}/{@code -0.03}, and the snowball
- * and egg do the same as the potion with a shorter drag. Getting one of those wrong makes the
- * prediction honest-looking but wrong, so each is reproduced from the item that launches it rather
- * than approximated by a single curve.</p>
+ * <p>Vanilla's trajectory maths is split across the items, and every one of them is different:
+ * a full draw launches an arrow at {@code f * 3.0} blocks per tick, a snowball, egg or pearl at
+ * {@code 1.5}, a splash potion at {@code 0.5}, an experience bottle at {@code 0.7}. Drag and gravity
+ * differ too — {@code 0.99}/{@code 0.05} for arrows, {@code 0.99}/{@code 0.03} for the {@code 1.5}
+ * group, {@code 0.99}/{@code 0.05} for potions and {@code 0.99}/{@code 0.07} for bottles. All of
+ * those numbers are read from the entities that implement them rather than approximated by one
+ * curve, because a single wrong constant produces an arc that looks entirely reasonable and lands
+ * one block short.</p>
+ *
+ * <p>Two details matter more than any constant, and both were wrong here at first. Vanilla moves the
+ * projectile by its current motion and <em>then</em> applies drag and gravity, so the first step of
+ * the flight is at full launch speed; applying drag first shortens every arc by a tick. And
+ * {@code EntityArrow} and {@code EntityThrowable} never add the thrower's own motion — the only
+ * inherited velocity in 1.8.9 is from a moving boat or minecart. Adding the player's motion made the
+ * arc lean forward while running, which is exactly the kind of "close enough" that is not.</p>
  *
  * <p>Motion is integrated from the eye, and every step is ray-traced against blocks and expanded
  * entity boxes. The first hit wins, which is what makes the hook read as "this is where it lands on
@@ -38,9 +47,26 @@ public class TrajectoriesEngine {
 
     /** Vanilla drag applied to arrows and throwables each tick. */
     private static final float DRAG = 0.99F;
-    /** Gravity per tick: arrows fall harder than thrown potions and eggs. */
+    /** Air drag while the projectile is in water; vanilla swaps {@code 0.99} for this. */
+    private static final float DRAG_IN_WATER = 0.6F;
+    /** Throwables are dragged less in water than arrows are. */
+    private static final float THROWABLE_DRAG_IN_WATER = 0.8F;
+
     private static final double ARROW_GRAVITY = 0.05D;
     private static final double THROWABLE_GRAVITY = 0.03D;
+    private static final double POTION_GRAVITY = 0.05D;
+    private static final double EXP_BOTTLE_GRAVITY = 0.07D;
+
+    /** Launch speeds, straight from each entity's {@code getVelocity()} override. */
+    private static final double THROWABLE_SPEED = 1.5D;
+    private static final double POTION_SPEED = 0.5D;
+    private static final double EXP_BOTTLE_SPEED = 0.7D;
+    /** A fully drawn bow: {@code ItemBow} passes {@code f * 2.0F} and the arrow ctor multiplies by 1.5. */
+    private static final double FULL_DRAW_SPEED = 3.0D;
+
+    /** Eye height offset and hand offset vanilla uses when it spawns the projectile. */
+    private static final double EYE_DROP = 0.10000000149011612D;
+    private static final double HAND_OFFSET = 0.16D;
     /**
      * Steps before the simulation gives up. At a full-charge arrow's 3 blocks per tick and 0.99 drag
      * this is about 60 blocks of flight, which is past any range worth aiming at, and it bounds the
@@ -73,6 +99,11 @@ public class TrajectoriesEngine {
     private boolean applicable;
 
     private double posX, posY, posZ, motionX, motionY, motionZ;
+
+    /** Per-tick gravity for the projectile currently being simulated. */
+    private double gravity;
+    /** Drag to use while the projectile is inside water, which differs between arrows and throws. */
+    private double waterDrag;
 
     /**
      * Rebuilds the arc for the held item.
@@ -117,20 +148,22 @@ public class TrajectoriesEngine {
 
         this.applicable = true;
 
-        final double eye = player.getEyeHeight() - 0.10000000149011612D;
         final float yaw = player.rotationYaw;
         final float pitch = player.rotationPitch;
 
-        // Held items are not launched from the eye, they leave the hand slightly offset. Matching
-        // vanilla here is what stops a short throw from reading one block off.
+        // Exactly what the entity constructors do: start at the eye, drop 0.1, then step back along
+        // the view direction by the 0.16 hand offset. The eye height has to come from the
+        // interpolated position, not from a hardcoded 1.62, because sneaking lowers it and a thrown
+        // item launched from standing eye height misses low every time.
+        final double eyeHeight = player.getEyeHeight();
         final float yawRad = yaw / 180.0F * (float) Math.PI;
-        final double handOffset = 0.16D;
 
         this.posX = player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTicks
-                - MathHelper.cos(yawRad) * handOffset;
-        this.posY = player.lastTickPosY + (player.posY - player.lastTickPosY) * partialTicks + eye;
+                - MathHelper.cos(yawRad) * HAND_OFFSET;
+        this.posY = player.lastTickPosY + (player.posY - player.lastTickPosY) * partialTicks
+                + eyeHeight - EYE_DROP;
         this.posZ = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTicks
-                - MathHelper.sin(yawRad) * handOffset;
+                - MathHelper.sin(yawRad) * HAND_OFFSET;
 
         this.startX = posX;
         this.startY = posY;
@@ -159,18 +192,54 @@ public class TrajectoriesEngine {
                 this.applicable = false;
                 return;
             }
-            speed = charge * 3.0F;
+            speed = charge * FULL_DRAW_SPEED;
         } else {
-            speed = 1.5D;
+            speed = throwableSpeed(item);
         }
 
-        // Drawn bows and thrown items both get the thrower's own motion added, which is why an arc
-        // drawn while sprinting leans forward. Ignoring it is a guaranteed miss at range.
-        this.motionX = dirX * speed + player.motionX;
-        this.motionY = dirY * speed + player.motionY;
-        this.motionZ = dirZ * speed + player.motionZ;
+        // No inherited thrower motion: EntityArrow and EntityThrowable only take that from a moving
+        // boat or minecart, never from the player. Adding it before was what made the arc lean
+        // forward while running and over-shoot every prediction.
+        this.motionX = dirX * speed;
+        this.motionY = dirY * speed;
+        this.motionZ = dirZ * speed;
+
+        this.gravity = gravityFor(item);
+        this.waterDrag = arrow ? DRAG_IN_WATER : THROWABLE_DRAG_IN_WATER;
 
         predict();
+    }
+
+    /**
+     * Launch speed for a non-arrow projectile, from the entity's own {@code getVelocity()} override.
+     *
+     * <p>Three of the four classes that override it disagree, so this is not a place to share a
+     * default: a splash potion leaves at a third of a snowball's speed, and an experience bottle sits
+     * between them. Treating them as one "throwable" put every potion arc a long way past the truth.
+     */
+    private static double throwableSpeed(Item item) {
+        if (item instanceof ItemPotion) {
+            return POTION_SPEED;
+        }
+        if (item instanceof ItemExpBottle) {
+            return EXP_BOTTLE_SPEED;
+        }
+        // Snowball, egg and ender pearl all inherit EntityThrowable's own 1.5.
+        return THROWABLE_SPEED;
+    }
+
+    /** Per-tick gravity, again from each entity's own {@code getGravityVelocity()} override. */
+    private static double gravityFor(Item item) {
+        if (item instanceof ItemExpBottle) {
+            return EXP_BOTTLE_GRAVITY;
+        }
+        if (item instanceof ItemPotion) {
+            return POTION_GRAVITY;
+        }
+        if (item instanceof ItemBow) {
+            return ARROW_GRAVITY;
+        }
+        return THROWABLE_GRAVITY;
     }
 
     /**
@@ -182,9 +251,12 @@ public class TrajectoriesEngine {
         return charge > 1.0F ? 1.0F : Math.max(charge, 0.0F);
     }
 
+    /**
+     * Vanilla's per-tick order, in vanilla's order: move by the current motion, then drag, then
+     * apply gravity. Doing the drag first — which this used to do — shortens the flight by one tick
+     * at every distance, and the error grows with range.
+     */
     private void predict() {
-        final double gravity = arrow ? ARROW_GRAVITY : THROWABLE_GRAVITY;
-
         for (int step = 0; step < MAX_STEPS; step++) {
             final var start = new net.minecraft.util.Vec3(posX, posY, posZ);
             final var end = new net.minecraft.util.Vec3(posX + motionX, posY + motionY, posZ + motionZ);
@@ -204,15 +276,24 @@ public class TrajectoriesEngine {
                 return;
             }
 
-            this.motionX *= DRAG;
-            this.motionY = this.motionY * DRAG - gravity;
-            this.motionZ *= DRAG;
-
             this.posX += this.motionX;
             this.posY += this.motionY;
             this.posZ += this.motionZ;
 
             this.predictPoses.add(relative(posX, posY, posZ));
+
+            // Water is checked after the move, where vanilla checks it, and it changes the drag for
+            // the rest of the flight rather than only on entry.
+            final boolean wet = mc.theWorld.isAABBInMaterial(
+                    new AxisAlignedBB(posX - 0.25D, posY - 0.25D, posZ - 0.25D,
+                            posX + 0.25D, posY + 0.25D, posZ + 0.25D),
+                    net.minecraft.block.material.Material.water);
+            final double drag = wet ? this.waterDrag : DRAG;
+
+            this.motionX *= drag;
+            this.motionY *= drag;
+            this.motionZ *= drag;
+            this.motionY -= this.gravity;
 
             // Keep stepping while the arc is still in the world; below y=0 there is nothing to hit.
             if (posY < 0.0D) {
@@ -238,10 +319,10 @@ public class TrajectoriesEngine {
     /**
      * Finds the first entity the segment passes through.
      *
-     * <p>The box is inflated because vanilla arrow collision uses the entity's bounding box grown by
-     * its own width, and because the endpoint of a fast step can land past a thin target: testing the
-     * segment, not just the point, is what stops the prediction from claiming a clean miss on a
-     * direct hit.</p>
+     * <p>Both {@code EntityArrow} and {@code EntityThrowable} inflate candidate boxes by a flat
+     * {@code 0.3} before testing the intercept, so that is what is used here rather than the arrow's
+     * own width — it is the number the hit test actually applies, and it is why a shot that grazes a
+     * shoulder still counts.</p>
      */
     private static @Nullable MovingObjectPosition getEntityHit(
             net.minecraft.util.Vec3 origin, net.minecraft.util.Vec3 destination) {
