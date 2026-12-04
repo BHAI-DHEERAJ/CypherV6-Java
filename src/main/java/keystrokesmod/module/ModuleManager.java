@@ -31,6 +31,7 @@ public class ModuleManager {
     public static SprintLB sprintLB;
     public static ArmorStandChams armorStandChams;
     public static Phase phase;
+    public static RepeatLB repeatLB;
     public static DelayKB delayKB;
     public static KnockbackDelay knockbackDelay;
     public static BackTrack backTrack;
@@ -222,6 +223,7 @@ public class ModuleManager {
         this.addModule(sprintLB = new SprintLB());
         this.addModule(armorStandChams = new ArmorStandChams());
         this.addModule(phase = new Phase());
+        this.addModule(repeatLB = new RepeatLB());
         this.addModule(itemPhysics = new ItemPhysics());
         this.addModule(moduleNotification = new ModuleNotification());
         this.addModule(slowSwing = new SlowSwing());
