@@ -232,12 +232,15 @@ public class KBDisplacement extends Module {
      */
     @Override
     public String getInfo() {
-        final String mode = MODES[(int) mode.getInput()] + " " + SIDES[(int) side.getInput()];
+        // Named label, not mode: a local declared as the initializer's own name is in scope from that
+        // initializer onward (JLS 6.3), so a local called mode would shadow the setting field and
+        // mode.getInput() would resolve against a String.
+        final String label = MODES[(int) mode.getInput()] + " " + SIDES[(int) side.getInput()];
         if (!active) {
-            return mode;
+            return label;
         }
         final String offset = String.format("%.1f", Math.abs(appliedOffset));
-        return mode + " " + offset + "\u00B0";
+        return label + " " + offset + "\u00B0";
     }
 
     /**
