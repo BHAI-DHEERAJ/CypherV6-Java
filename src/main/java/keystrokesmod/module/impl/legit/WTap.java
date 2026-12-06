@@ -7,8 +7,10 @@ import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.world.AntiBot;
 import keystrokesmod.module.setting.impl.ButtonSetting;
+import keystrokesmod.module.setting.impl.DescriptionSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
+import keystrokesmod.utility.RotationUtils;
 import keystrokesmod.utility.Utils;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.Entity;
@@ -16,100 +18,99 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The classic W-tap, driven by the sprint flag instead of by key presses.
+ * Re-arms the sprint state after a hit, from the flag rather than from the key.
  *
- * <h3>Why the flag is the right lever and the key only half of it</h3>
+ * <h3>What the knockback bonus actually depends on</h3>
  *
- * <p>Vanilla hands out the extra knockback only while the attacker is sprinting:
- * {@code attackTargetEntityWithCurrentItem} does {@code if (isSprinting()) ++i;}, then clears the flag
- * itself with {@code setSprinting(false)} on the way out. So a sprint hit always leaves the player not
- * sprinting, and the whole technique is getting the flag back before the next hit.</p>
+ * <p>Vanilla adds it in {@code attackTargetEntityWithCurrentItem}: {@code if (isSprinting()) ++i;},
+ * and then clears the flag on the way out with {@code setSprinting(false)}. So a hit taken while
+ * sprinting costs the sprint — which is why the technique exists at all — and the whole job is getting
+ * the flag back before the next hit.</p>
  *
- * <p>The old implementation only ever touched {@code keyBindForward}. That is the input to vanilla's
- * sprint re-check, not the result of it, and the two are not the same thing in three places that
- * matter:</p>
+ * <p>Pressing W is the input to vanilla's re-check, not the result of it, and the two stop being the
+ * same thing in three places that all matter here:</p>
  *
  * <ul>
- *     <li>While an item is in use vanilla scales {@code moveForward} by 0.2 and skips the sprint
- *     re-arm entirely, so pressing W does nothing.</li>
- *     <li>Vanilla refuses to sprint when the food bar is at or below 6 and cannot fly, so pressing W
- *     does nothing.</li>
- *     <li>A held sprint key re-arms the flag in the same tick the key goes back down, which means the
- *     flag is only ever up for the tail of that tick. A press released before the next tick can therefore
- *     produce no sprinted movement at all.</li>
+ *     <li>while an item is in use, {@code moveForward} is scaled to 0.2 and the re-check is skipped
+ *     outright, so W does nothing</li>
+ *     <li>at a food level of 6 or below, vanilla refuses to sprint without flight</li>
+ *     <li>a held sprint key re-arms the flag inside the same tick the key returns, so the flag is up
+ *     for a fraction of that tick and no sprinted movement happens at all</li>
  * </ul>
  *
- * <p>Holding the flag is what this module now guarantees. {@link #holdSprint} runs on
- * {@link PostUpdateEvent}, which is after {@code onLivingUpdate} has done all of the above, and puts the
- * flag back if anything above took it away. Nothing about it is a packet: {@code Entity.setSprinting}
- * sets bit 3 of the entity's data-watcher flags and adjusts the speed attribute, exactly as vanilla's own
- * call does.</p>
+ * <p>{@code Entity.setSprinting} is only bit 3 of the data-watcher flags and
+ * {@code EntityLivingBase}'s override adds or removes the speed modifier with it, so setting the flag
+ * is exactly what vanilla's own call does. That is what this module drives.</p>
  *
- * <h3>One sprint edge per hit</h3>
+ * <h3>Why an edge and not a level</h3>
  *
- * <p>The benefit is not "be sprinting", it is "have started sprinting recently". The packet that buys
- * it is {@code START_SPRINTING}, and vanilla only sends it on a flag transition —
- * {@code if (flag != this.serverSprintState)}. Toggling the flag while it is already set produces no
- * packet and no benefit, which is the trap that makes a tap look like it is doing nothing.</p>
+ * <p>The packet that buys the benefit is {@code START_SPRINTING}, and vanilla only sends it on a
+ * transition: {@code if (flag != this.serverSprintState)}. Setting a flag that is already set produces
+ * no packet and no benefit. So every tap first drops the flag for a real tick — long enough for
+ * {@code STOP_SPRINTING} to go out — and only then brings it back. That ordering is not a detail; it
+ * is the difference between a tap that registers and one that does not.</p>
  *
- * <p>So every tap goes through {@link #disarm}, which drops the flag for a real tick — long enough for
- * the client to send {@code STOP_SPRINTING} — and only then lets the flag come back up. Jumping
- * straight back to sprinting inside the same tick would let the two assignments cancel out, because the
- * only thing the server ever sees is the flag state at the moment the packet is written.</p>
+ * <h3>Timing</h3>
  *
- * <h3>What is not faked</h3>
- *
- * <p>The timing is scheduled rather than ticked, and that is deliberate: the window between a sprint hit
- * and the next one is a fraction of a tick at fighting CPS, so no per-tick state machine can express
- * it. But the number of things being scheduled is now one — the sprint edge — instead of a tap, a
- * re-press, a strafe and a release each racing the others.</p>
- *
- * <p>Every key this module touches records what it found first and puts that back, so a key the player
- * is holding is never released on their behalf and a key they are not holding is never left pressed.
- * The old code restored W to pressed unconditionally, which meant a player standing still could end up
- * with W held down and start walking, and one bug in {@link #releaseForward} read
- * {@code if (Utils.nullCheck())} where it meant {@code if (!Utils.nullCheck())} — so the re-press
- * never happened at all.</p>
+ * <p>The window is scheduled in milliseconds rather than counted in ticks. A tick is 50 ms and human
+ * taps are shorter than that at fighting CPS, so a per-tick state machine cannot express the thing it
+ * is supposed to be imitating. One timer, one edge, and every key this module touches records what it
+ * found first so the player's own input is never released on their behalf.</p>
  */
 public class WTap extends Module {
 
-    private static final int W_TAP = 0;
-    private static final int W_STRAFE = 1;
-    private static final int S_TAP = 2;
-    private static final int COMBO = 3;
+    // Tap modes.
+    private static final int TAP_W = 0;
+    private static final int TAP_S = 1;
+    private static final int TAP_W_S = 2;
 
-    private final ModeSetting mode;
+    // Release modes.
+    private static final int RELEASE_HOLD = 0;
+    private static final int RELEASE_TIMED = 1;
+    private static final int RELEASE_UNTIL_RELEASE = 2;
+    private static final int RELEASE_NEVER = 3;
+
+    // Strafe modes.
+    private static final int STRAFE_OFF = 0;
+    private static final int STRAFE_AWAY = 1;
+    private static final int STRAFE_RANDOM = 2;
+    private static final int STRAFE_ALTERNATE = 3;
+
+    // ------------------------------------------------------------------ settings
+
+    private final ModeSetting tapMode;
+    private final ModeSetting releaseMode;
+    private final ModeSetting strafeMode;
+
     private final SliderSetting range;
     private final SliderSetting chance;
-    private final SliderSetting holdTime;
+    private final SliderSetting releaseDelay;
+    private final SliderSetting releaseHold;
     private final SliderSetting strafeHold;
     private final SliderSetting strafeDelay;
+
+    private final ButtonSetting faceTarget;
+    private final ButtonSetting holdFlag;
+
     private final ButtonSetting onlyOnGround;
     private final ButtonSetting ignoreLiquid;
     private final ButtonSetting wallCheck;
-    private final ButtonSetting faceTarget;
-
-    /** New: the parts the old version could not guarantee. */
-    private final ButtonSetting sprintEdge;
-    private final ButtonSetting holdSprint;
-    private final ButtonSetting keepMoving;
     private final ButtonSetting onlyWhenSprinting;
+    private final ButtonSetting onlyWhileMoving;
 
-    /**
-     * Ticks left in which this module is entitled to keep the sprint flag set.
-     *
-     * <p>A countdown rather than a flag, because the hold has to end on its own. Vanilla reconciles the
-     * flag with the server on its next update — if the client is sprinting and the server was last told
-     * it was not, vanilla sends {@code START_SPRINTING} itself — so one tick of forcing is enough to
-     * bridge the gap, and forcing it for longer would be the module deciding to sprint for the player.</p>
-     */
+    // ------------------------------------------------------------------ state
+
+    /** Ticks left in which this module may keep the sprint flag set on its own initiative. */
     private volatile int holdTicksRemaining;
 
-    /** Forward key state this module imposed, and what it was before, so both can be undone. */
+    /** True between the drop and the re-arm. Only used to know that a re-arm is still owed. */
+    private volatile boolean edgePending;
+
+    /** Forward key state this module imposed, and what it found, so both can be undone. */
     private volatile boolean forwardTapped;
     private volatile boolean forwardWasDown;
 
@@ -117,34 +118,62 @@ public class WTap extends Module {
     private volatile KeyBinding strafeKey;
     private volatile boolean strafeWasDown;
 
-    public WTap() {
-        super("WTap", category.combat, "Re-applies the sprint state after a hit so the next hit keeps the knockback bonus.");
+    /** Alternates the side for {@link #STRAFE_ALTERNATE}. */
+    private volatile boolean strafeRight;
 
-        this.registerSetting(mode = new ModeSetting("Mode", new String[]{"W tap", "W + strafe", "S tap", "Combo"}, 1));
+    public WTap() {
+        super("WTap", category.combat,
+                "Drops and re-applies the sprint flag after a hit so the next hit keeps its knockback bonus.");
+
+        this.registerSetting(new DescriptionSetting("Tap key"));
+        this.registerSetting(tapMode = new ModeSetting("Tap", new String[]{"W tap", "S tap", "W + S"}, TAP_W));
+
+
+        this.registerSetting(new DescriptionSetting("Sprint"));
+        this.registerSetting(releaseMode = new ModeSetting("Release",
+                new String[]{"Hold", "Timed", "Until I let go", "Never"}, RELEASE_HOLD,
+                "How the sprint flag is given back after the edge.\n" +
+                        "Hold — keeps it set for two ticks, enough for vanilla's own re-check to agree.\n" +
+                        "Timed — keeps it set for the hold slider, for a longer sprint after the hit.\n" +
+                        "Until I let go — set while you hold forward, released when you do.\n" +
+                        "Never — re-arms once and leaves the flag to vanilla, which fails while an item is\n" +
+                        "in use and at a food level of 6 or below."));
+        this.registerSetting(releaseDelay = new SliderSetting("Drop for", 50, 0, 200, 10, "ms",
+                "How long the flag stays down. This is the edge: too short and STOP_SPRINTING is never" +
+                        " sent, so the re-arm is not a transition and buys nothing.",
+                () -> releaseMode.getInput() != RELEASE_NEVER));
+        this.registerSetting(releaseHold = new SliderSetting("Sprint for", 120, 50, 600, 10, "ms",
+                "How long the flag stays set after the re-arm.",
+                () -> releaseMode.getInput() == RELEASE_TIMED));
+        this.registerSetting(holdFlag = new ButtonSetting("Hold through use", true,
+                "Keeps the flag set even while an item is in use or the food bar is low.\n" +
+                        "That is the whole point of driving the flag: vanilla's own re-check gives up in\n" +
+                        "both of those cases, so a tap during a bow draw cannot otherwise happen."));
+
+        this.registerSetting(new DescriptionSetting("Movement"));
+        this.registerSetting(strafeMode = new ModeSetting("Strafe",
+                new String[]{"Off", "Away", "Random", "Alternate"}, STRAFE_AWAY,
+                "Where to step after the tap.\n" +
+                        "Away — the side that carries you furthest from the target.\n" +
+                        "Random — a coin flip per hit.\n" +
+                        "Alternate — swaps sides every hit, which is harder to read than either."));
+        this.registerSetting(strafeDelay = new SliderSetting("Strafe delay", 20, 0, 200, 5, "ms",
+                () -> strafeMode.getInput() != STRAFE_OFF));
+        this.registerSetting(strafeHold = new SliderSetting("Strafe hold", 70, 20, 300, 5, "ms",
+                () -> strafeMode.getInput() != STRAFE_OFF));
+        this.registerSetting(faceTarget = new ButtonSetting("Face target", false,
+                "Turns the yaw onto the target while tapping, for hits taken while strafing away."));
+
+        this.registerSetting(new DescriptionSetting("Conditions"));
         this.registerSetting(range = new SliderSetting("Target range", 6, 1, 12, 0.5, "blocks"));
         this.registerSetting(chance = new SliderSetting("Chance", 100, 0, 100, 1, "%"));
-        this.registerSetting(holdTime = new SliderSetting("W hold", 60, 20, 200, 5, "ms the tap keeps W released"));
-        this.registerSetting(strafeHold = new SliderSetting("Strafe hold", 70, 20, 300, 5, "ms"));
-        this.registerSetting(strafeDelay = new SliderSetting("Strafe delay", 20, 0, 200, 5, "ms"));
-        this.registerSetting(onlyOnGround = new ButtonSetting("Only on ground", true));
-        this.registerSetting(ignoreLiquid = new ButtonSetting("Ignore liquid", true));
-        this.registerSetting(wallCheck = new ButtonSetting("Wall check", false, "Only reacts when the target is visible."));
-        this.registerSetting(faceTarget = new ButtonSetting("Face target", false, "Nudges the yaw onto the target while tapping."));
-
-        // The three that make the difference between a key press and a sprint.
-        this.registerSetting(sprintEdge = new ButtonSetting("Sprint edge", true,
-                "Drops the sprint flag for a real tick before re-arming it, so the client actually sends" +
-                        " START_SPRINTING and the server registers the edge.\n" +
-                        "Off only presses W, which is what the old behaviour did."));
-        this.registerSetting(holdSprint = new ButtonSetting("Hold sprint", true,
-                "Keeps the flag set after the re-arm while the tap is still running.\n" +
-                        "Off lets vanilla re-check it, which fails while an item is in use, when the food" +
-                        " bar is at 6 or below, and while a held sprint key is still deciding."));
-        this.registerSetting(keepMoving = new ButtonSetting("Keep moving", true,
-                "Releases W only if the forward key was already down, and puts it straight back.\n" +
-                        "Off releases W even when you were not holding it."));
         this.registerSetting(onlyWhenSprinting = new ButtonSetting("Only when sprinting", false,
                 "Skips the tap unless you were sprinting, so a deliberate walk is left alone."));
+        this.registerSetting(onlyOnGround = new ButtonSetting("Only on ground", false));
+        this.registerSetting(onlyWhileMoving = new ButtonSetting("Only while moving", false));
+        this.registerSetting(ignoreLiquid = new ButtonSetting("Ignore liquid", true));
+        this.registerSetting(wallCheck = new ButtonSetting("Wall check", false,
+                "Only reacts when the target is visible."));
     }
 
     @Override
@@ -155,14 +184,14 @@ public class WTap extends Module {
     @Override
     public void onDisable() {
         reset();
-        releaseForward();
+        restoreForward();
         releaseStrafe();
         dropSprint();
     }
 
     @Override
     public String getInfo() {
-        return mode.getSelected() + " " + (int) holdTime.getInput() + "ms";
+        return tapMode.getSelected() + " · " + releaseMode.getSelected();
     }
 
     // ------------------------------------------------------------------ the hit
@@ -174,75 +203,59 @@ public class WTap extends Module {
         }
 
         final Entity target = event.getEntity();
-        final boolean doStrafe = mode.getInput() == W_STRAFE || mode.getInput() == COMBO;
-        final boolean doSTap = mode.getInput() == S_TAP;
-        final boolean doWTap = !doSTap;
+        final int tap = (int) tapMode.getInput();
+        final boolean doStrafe = (int) strafeMode.getInput() != STRAFE_OFF;
 
         if (faceTarget.isToggled()) {
             face(target);
         }
 
-        // The flag is dropped before anything else, because this is the edge the server has to see and it
-        // is the one part that cannot be deferred to a scheduler and still be in the same tick's packet.
-        final boolean edge = sprintEdge.isToggled();
-        if (edge) {
-            dropSprint();
-        }
+        // The edge comes first and cannot be deferred: the drop has to be in effect before the tick the
+        // re-arm lands on, or the two assignments share a tick and no packet is sent. Restarting from
+        // the drop is idempotent — a second hit inside the previous tap drops a flag that is still down
+        // and the re-arm below puts it back — so the edge is never doubled up.
+        dropSprint();
+        edgePending = true;
 
-        final long hold = (long) holdTime.getInput();
-        final long strafeWait = (long) strafeDelay.getInput();
+        final long hold = (long) releaseDelay.getInput();
 
-        if (doWTap) {
+        if (tap == TAP_W || tap == TAP_W_S) {
             releaseForward();
-
-            Client.getExecutor().schedule(() -> {
-                if (!Utils.nullCheck()) {
-                    return;
-                }
-                mc.addScheduledTask(() -> {
-                    restoreForward();
-                    if (edge) {
-                        rearmSprint();
-                    }
-                    if (doStrafe) {
-                        scheduleStrafe(target, strafeWait);
-                    }
-                });
-            }, hold, TimeUnit.MILLISECONDS);
+        }
+        if (tap == TAP_S || tap == TAP_W_S) {
+            tapKey(mc.gameSettings.keyBindBack, hold);
         }
 
-        if (doSTap) {
-            tap(mc.gameSettings.keyBindBack, hold);
-
-            Client.getExecutor().schedule(() -> {
-                if (!Utils.nullCheck()) {
-                    return;
+        if (tap == TAP_W || tap == TAP_W_S) {
+            Client.getExecutor().schedule(() -> runOnClient(() -> {
+                restoreForward();
+                rearm();
+                if (doStrafe) {
+                    scheduleStrafe(target);
                 }
-                mc.addScheduledTask(() -> {
-                    restoreForward();
-                    if (edge) {
-                        rearmSprint();
-                    }
-                    if (doStrafe) {
-                        scheduleStrafe(target, strafeWait);
-                    }
-                });
-            }, hold, TimeUnit.MILLISECONDS);
+            }), hold, TimeUnit.MILLISECONDS);
+        } else {
+            // S tap only: the edge still has to come back up, just without touching W.
+            Client.getExecutor().schedule(() -> runOnClient(() -> {
+                rearm();
+                if (doStrafe) {
+                    scheduleStrafe(target);
+                }
+            }), hold, TimeUnit.MILLISECONDS);
         }
     }
 
     // ------------------------------------------------------------------ the sprint flag
 
     /**
-     * Clears the sprint flag so the next re-arm is a real edge.
+     * Clears the flag so the re-arm is a real transition.
      *
-     * <p>Guarded on {@code isSprinting()} rather than the raw flag because the speed attribute has to
-     * come off with it, and going through {@code setSprinting} is what vanilla does — {@code Entity}'s
-     * override only touches bit 3 of the data-watcher flags, and the living-base override removes or
-     * applies the sprint speed modifier alongside it.</p>
+     * <p>Guarded on {@code isSprinting()} rather than on the raw bit, because the speed modifier has to
+     * come off together with it and going through {@code setSprinting} is what does both.</p>
      */
     private void dropSprint() {
         holdTicksRemaining = 0;
+
         if (!Utils.nullCheck()) {
             return;
         }
@@ -252,13 +265,16 @@ public class WTap extends Module {
     }
 
     /**
-     * Puts the flag back, and keeps it there while the tap is running.
+     * Brings the flag back and, depending on the release mode, keeps it there.
      *
-     * <p>Only re-arms when the player can legitimately sprint. Vanilla will not let a player with an
-     * empty food bar sprint, and forcing the flag in that state would be a flag the client sets and the
-     * server immediately disagrees with — a desync dressed as a feature.</p>
+     * <p>Only re-arms when the player could legitimately sprint. Forcing the flag at an empty food bar
+     * would be a state the client sets and the server immediately disagrees with — a desync dressed up
+     * as a feature — and the server recomputes the movement speed from the attribute either way, so
+     * there is nothing to gain from lying about it.</p>
      */
-    private void rearmSprint() {
+    private void rearm() {
+        edgePending = false;
+
         if (!Utils.nullCheck()) {
             holdTicksRemaining = 0;
             return;
@@ -273,12 +289,24 @@ public class WTap extends Module {
             mc.thePlayer.setSprinting(true);
         }
 
-        // Two ticks: this one, where vanilla's own update has already run, and the next, where its
-        // re-check gets a chance to agree. After that the flag is vanilla's business again.
-        holdTicksRemaining = holdSprint.isToggled() ? 2 : 0;
+        switch ((int) releaseMode.getInput()) {
+            case RELEASE_HOLD:
+                holdTicksRemaining = 2;
+                break;
+            case RELEASE_TIMED:
+                // Milliseconds to ticks, rounded up, so a short setting still covers one whole tick.
+                holdTicksRemaining = (int) Math.ceil(releaseHold.getInput() / 50.0D);
+                break;
+            case RELEASE_UNTIL_RELEASE:
+                holdTicksRemaining = holdFlag.isToggled() ? Integer.MAX_VALUE : 2;
+                break;
+            default:
+                holdTicksRemaining = 0;
+                break;
+        }
     }
 
-    /** Vanilla's own conditions for being allowed to sprint at all, minus the ones that do not apply here. */
+    /** Vanilla's own precondition for sprinting at all, minus the parts that do not apply here. */
     private boolean canSprint() {
         if (!Utils.nullCheck()) {
             return false;
@@ -287,12 +315,16 @@ public class WTap extends Module {
     }
 
     /**
-     * Keeps the flag up for the duration of the tap.
+     * Keeps the flag up for as long as the release mode asked.
      *
-     * <p>Runs after {@code onLivingUpdate}, where every one of vanilla's own clear-checks has already
-     * had its say — the item-in-use suppression, the food check, and the sprint key. Anything it decided
-     * is undone here, which is the entire point of the setting: a tap during a bow draw or at low food
-     * cannot otherwise happen at all.</p>
+     * <p>Runs after {@code onLivingUpdate}, where every one of vanilla's clear-checks has already had
+     * its say, so whatever it decided is undone here. That is the only way a tap during a bow draw or at
+     * low food works at all.</p>
+     *
+     * <p>The hold ends on its own: vanilla reconciles the flag with the server on its next update —
+     * if the client is sprinting and the server was last told it was not, vanilla sends
+     * {@code START_SPRINTING} itself — so a permanent hold would be the module deciding to sprint for
+     * the player rather than re-arming their sprint.</p>
      */
     @EventListener
     public void onPostUpdate(@NotNull PostUpdateEvent event) {
@@ -300,7 +332,20 @@ public class WTap extends Module {
             return;
         }
 
-        if (!Utils.nullCheck() || !canSprint()) {
+        if (!Utils.nullCheck()) {
+            holdTicksRemaining = 0;
+            return;
+        }
+
+        // "Until I let go" ends the moment the forward key does.
+        if ((int) releaseMode.getInput() == RELEASE_UNTIL_RELEASE
+                && holdFlag.isToggled()
+                && !mc.gameSettings.keyBindForward.isKeyDown()) {
+            holdTicksRemaining = 0;
+            return;
+        }
+
+        if (!canSprint()) {
             holdTicksRemaining = 0;
             return;
         }
@@ -309,150 +354,171 @@ public class WTap extends Module {
             mc.thePlayer.setSprinting(true);
         }
 
-        holdTicksRemaining--;
+        if (holdTicksRemaining != Integer.MAX_VALUE) {
+            holdTicksRemaining--;
+        }
     }
 
     // ------------------------------------------------------------------ movement
 
-    private void scheduleStrafe(Entity target, long delay) {
-        Client.getExecutor().schedule(() -> {
-            if (!Utils.nullCheck() || mc.currentScreen != null) {
-                return;
-            }
-            mc.addScheduledTask(() -> {
-                releaseStrafe();
+    private void scheduleStrafe(Entity target) {
+        Client.getExecutor().schedule(() -> runOnClient(() -> {
+            releaseStrafe();
 
-                this.strafeKey = awayStrafeKey(target);
-                this.strafeWasDown = strafeKey.isKeyDown();
-                this.strafeTapped = true;
-                KeyBinding.setKeyBindState(strafeKey.getKeyCode(), true);
-                KeyBinding.onTick(strafeKey.getKeyCode());
+            this.strafeKey = pickStrafeKey(target);
+            this.strafeWasDown = strafeKey.isKeyDown();
+            this.strafeTapped = true;
+            KeyBinding.setKeyBindState(strafeKey.getKeyCode(), true);
+            KeyBinding.onTick(strafeKey.getKeyCode());
 
-                Client.getExecutor().schedule(
-                        () -> mc.addScheduledTask(this::releaseStrafe),
-                        (long) strafeHold.getInput(), TimeUnit.MILLISECONDS);
-            });
-        }, delay, TimeUnit.MILLISECONDS);
+            Client.getExecutor().schedule(() -> runOnClient(this::releaseStrafe),
+                    (long) strafeHold.getInput(), TimeUnit.MILLISECONDS);
+        }), (long) strafeDelay.getInput(), TimeUnit.MILLISECONDS);
     }
 
     /**
-     * With forward at {@code (-sin yaw, cos yaw)}, the strafe-right acceleration is
-     * {@code (-cos yaw, -sin yaw)}, so the key whose vector points from the target to the player is
-     * the one that carries you away from the hit.
+     * The key to step with.
+     *
+     * <p>Strafing right is {@code (-cos yaw, -sin yaw)} and forward is {@code (-sin yaw, cos yaw)}, so
+     * the key whose vector points from the target to the player is the one that carries you away. The
+     * other modes are simpler and are here because a predictable escape is the thing a good player
+     * punishes: alternating sides is harder to read than always picking the optimal one.</p>
      */
-    private KeyBinding awayStrafeKey(Entity target) {
-        double dx = mc.thePlayer.posX - target.posX;
-        double dz = mc.thePlayer.posZ - target.posZ;
-        double yaw = Math.toRadians(mc.thePlayer.rotationYaw);
+    private KeyBinding pickStrafeKey(Entity target) {
+        switch ((int) strafeMode.getInput()) {
+            case STRAFE_RANDOM:
+                return ThreadLocalRandom.current().nextBoolean()
+                        ? mc.gameSettings.keyBindLeft
+                        : mc.gameSettings.keyBindRight;
+            case STRAFE_ALTERNATE:
+                strafeRight = !strafeRight;
+                return strafeRight ? mc.gameSettings.keyBindRight : mc.gameSettings.keyBindLeft;
+            default:
+                return awayStrafeKey(target);
+        }
+    }
 
-        double dot = dx * -Math.cos(yaw) + dz * -Math.sin(yaw);
+    private KeyBinding awayStrafeKey(Entity target) {
+        final double dx = mc.thePlayer.posX - target.posX;
+        final double dz = mc.thePlayer.posZ - target.posZ;
+        final double yaw = Math.toRadians(mc.thePlayer.rotationYaw);
+
+        // Dot of the away-vector with strafe-right. Positive means right sends you further away.
+        final double dot = dx * -Math.cos(yaw) + dz * -Math.sin(yaw);
 
         return dot >= 0 ? mc.gameSettings.keyBindRight : mc.gameSettings.keyBindLeft;
     }
 
+    /**
+     * Turns the yaw towards the target.
+     *
+     * <p>{@code atan2(-dx, dz)} — yaw zero faces positive Z in 1.8 and the look vector is
+     * {@code (-sin, cos)}, so the plain {@code atan2(dx, dz)} is ninety degrees out and turns a nudge
+     * into a fixed turn in the wrong direction.</p>
+     */
     private void face(Entity target) {
         if (!(target instanceof EntityLivingBase)) {
             return;
         }
 
-        double dx = target.posX - mc.thePlayer.posX;
-        double dz = target.posZ - mc.thePlayer.posZ;
+        final double dx = target.posX - mc.thePlayer.posX;
+        final double dz = target.posZ - mc.thePlayer.posZ;
 
-        // atan2(-dx, dz), not atan2(dx, dz): yaw zero faces positive Z in 1.8 and the look vector is
-        // (-sin, cos). The two-argument form the old code used pointed ninety degrees off and, once
-        // clamped to sixty, turned a nudge into a fixed turn in the wrong direction.
-        float targetYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        float delta = (targetYaw - mc.thePlayer.rotationYaw) % 360.0F;
+        final float wanted = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        final float delta = RotationUtils.normalize(wanted - mc.thePlayer.rotationYaw);
 
-        if (delta >= 180.0F) {
-            delta -= 360.0F;
-        }
-        if (delta < -180.0F) {
-            delta += 360.0F;
-        }
-
-        float turn = clamp(delta, 60.0);
+        final float turn = Math.max(-60.0F, Math.min(60.0F, delta));
 
         mc.thePlayer.rotationYaw += turn;
         mc.thePlayer.prevRotationYaw = mc.thePlayer.rotationYaw;
     }
 
     /**
-     * Releases W, but only if this module actually took it.
+     * Releases W, but only if it was down.
      *
-     * <p>The old version unconditionally restored W to pressed afterwards, so a player who was not
-     * holding it ended up walking forwards. Recording the state it found and restoring that exact state
-     * is the difference between a tap and a stuck key.</p>
+     * <p>Recording the state it found and restoring that exact state is the difference between a tap and
+     * a stuck key: the version before this one restored W to pressed unconditionally, so a player who
+     * was standing still ended up walking forwards.</p>
      */
     private void releaseForward() {
         final KeyBinding key = mc.gameSettings.keyBindForward;
 
-        // Already tapped: nothing to record, and it is already down.
         if (forwardTapped) {
             return;
         }
 
-        // Read the live state every time rather than trusting a stale `false`, so a tap that follows a
-        // previous one sees the key the player is actually holding.
         final boolean wasDown = key.isKeyDown();
-
-        if (!wasDown && keepMoving.isToggled()) {
-            // Not holding W to begin with, so there is nothing to release and nothing to restore.
-            return;
-        }
 
         forwardWasDown = wasDown;
         forwardTapped = true;
+
+        if (!wasDown) {
+            // Nothing to release. Still record it so the restore is a no-op rather than a press.
+            return;
+        }
+
         KeyBinding.setKeyBindState(key.getKeyCode(), false);
         KeyBinding.onTick(key.getKeyCode());
     }
 
-    /** Puts W back to exactly the state it was in, and only for one assignment. */
     private void restoreForward() {
         if (!forwardTapped) {
             return;
         }
 
-        // W was down when the tap started, so the player is still holding it and it goes back down.
         final boolean wasDown = forwardWasDown;
 
         forwardTapped = false;
         forwardWasDown = false;
 
-        if (wasDown) {
-            pressForward();
+        if (wasDown && Utils.nullCheck()) {
+            KeyBinding.setKeyBindState(mc.gameSettings.keyBindForward.getKeyCode(), true);
+            KeyBinding.onTick(mc.gameSettings.keyBindForward.getKeyCode());
         }
-    }
-
-    private void pressForward() {
-        KeyBinding.setKeyBindState(mc.gameSettings.keyBindForward.getKeyCode(), true);
-        KeyBinding.onTick(mc.gameSettings.keyBindForward.getKeyCode());
     }
 
     private void releaseStrafe() {
         if (!strafeTapped || strafeKey == null) {
             return;
         }
+
         strafeTapped = false;
         KeyBinding.setKeyBindState(strafeKey.getKeyCode(), strafeWasDown);
         KeyBinding.onTick(strafeKey.getKeyCode());
         strafeKey = null;
     }
 
-    private void tap(KeyBinding key, long ms) {
-        boolean wasDown = key.isKeyDown();
-        AtomicBoolean scheduled = new AtomicBoolean(false);
+    /**
+     * Presses a key for a while and puts it back.
+     *
+     * <p>Both the press and the state it found happen on the client thread, and the release only fires if
+     * the key is still down and the player was not already holding it. That guard is what stops a tap
+     * from releasing a key the player owns.</p>
+     */
+    private void tapKey(KeyBinding key, long ms) {
+        runOnClient(() -> {
+            final boolean wasDown = key.isKeyDown();
 
-        KeyBinding.setKeyBindState(key.getKeyCode(), true);
-        KeyBinding.onTick(key.getKeyCode());
-        scheduled.set(true);
+            KeyBinding.setKeyBindState(key.getKeyCode(), true);
+            KeyBinding.onTick(key.getKeyCode());
 
-        Client.getExecutor().schedule(() -> mc.addScheduledTask(() -> {
-            if (scheduled.get() && key.isKeyDown() && !wasDown) {
-                KeyBinding.setKeyBindState(key.getKeyCode(), false);
-                KeyBinding.onTick(key.getKeyCode());
-            }
-        }), ms, TimeUnit.MILLISECONDS);
+            Client.getExecutor().schedule(() -> runOnClient(() -> {
+                if (key.isKeyDown() && !wasDown) {
+                    KeyBinding.setKeyBindState(key.getKeyCode(), false);
+                    KeyBinding.onTick(key.getKeyCode());
+                }
+            }), ms, TimeUnit.MILLISECONDS);
+        });
+    }
+
+    // ------------------------------------------------------------------ plumbing
+
+    /** Every scheduled callback goes through here, so none of them can touch the client off-thread. */
+    private void runOnClient(Runnable action) {
+        if (!Utils.nullCheck()) {
+            return;
+        }
+        mc.addScheduledTask(action);
     }
 
     private boolean canReact(Entity target) {
@@ -463,7 +529,7 @@ public class WTap extends Module {
             return false;
         }
 
-        EntityPlayer player = (EntityPlayer) target;
+        final EntityPlayer player = (EntityPlayer) target;
 
         if (player.isDead || AntiBot.isBot(player)) {
             return false;
@@ -474,40 +540,38 @@ public class WTap extends Module {
         if (mc.thePlayer.getDistanceToEntity(player) > range.getInput()) {
             return false;
         }
-        if (ignoreLiquid.isToggled() && Utils.inLiquid()) {
+        if (onlyWhenSprinting.isToggled() && !mc.thePlayer.isSprinting()) {
             return false;
         }
         if (onlyOnGround.isToggled() && !mc.thePlayer.onGround) {
             return false;
         }
-        if (wallCheck.isToggled() && !mc.thePlayer.canEntityBeSeen(player)) {
+        if (onlyWhileMoving.isToggled() && !isMoving()) {
             return false;
         }
-        if (onlyWhenSprinting.isToggled() && !mc.thePlayer.isSprinting()) {
+        if (ignoreLiquid.isToggled() && Utils.inLiquid()) {
+            return false;
+        }
+        if (wallCheck.isToggled() && !mc.thePlayer.canEntityBeSeen(player)) {
             return false;
         }
         return chance.getInput() >= 100 || Math.random() * 100 <= chance.getInput();
     }
 
-    /** Clears every transient without touching the world, for enable and disable. */
+    private boolean isMoving() {
+        return mc.gameSettings.keyBindForward.isKeyDown()
+                || mc.gameSettings.keyBindBack.isKeyDown()
+                || mc.gameSettings.keyBindLeft.isKeyDown()
+                || mc.gameSettings.keyBindRight.isKeyDown();
+    }
+
     private void reset() {
         holdTicksRemaining = 0;
+        edgePending = false;
         forwardTapped = false;
         forwardWasDown = false;
         strafeTapped = false;
         strafeKey = null;
         strafeWasDown = false;
-    }
-
-    private static float clamp(float value, double limit) {
-        float max = (float) limit;
-
-        if (value > max) {
-            return max;
-        }
-        if (value < -max) {
-            return -max;
-        }
-        return value;
     }
 }
