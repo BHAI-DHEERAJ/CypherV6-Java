@@ -826,9 +826,12 @@ public class KBDisplacement extends Module {
             return null;
         }
 
-        // Exactly what the server feeds knockBack: the attacker minus the victim, unnormalised.
-        final double positionalX = dx / distance * BASE_IMPULSE;
-        final double positionalZ = dz / distance * BASE_IMPULSE;
+        // The direction knockBack actually pushes the victim is victim - attacker, i.e. the NEGATIVE of dx/dz.
+        // This is where an earlier version of this method was wrong by a flat 180 degrees: knockBack is called
+        // with (attacker.pos - victim.pos) and does `motion -= d / len * 0.4`, and that inner minus flips it, so
+        // the push points from the attacker out through the victim.
+        final double positionalX = -dx / distance * BASE_IMPULSE;
+        final double positionalZ = -dz / distance * BASE_IMPULSE;
 
         // Half the victim's width, which is the angular margin the resultant may stray by.
         final double halfWidth = target.width / 2.0D;
@@ -856,12 +859,15 @@ public class KBDisplacement extends Module {
         }
 
         final double radians = Math.toRadians(yaw);
-        final double directionX = (dx / distance * BASE_IMPULSE) - Math.sin(radians) * SPRINT_IMPULSE;
-        final double directionZ = (dz / distance * BASE_IMPULSE) + Math.cos(radians) * SPRINT_IMPULSE;
+        // Positional term is victim - attacker (see knockbackWindow); the yaw term is vanilla's own
+        // (-sin, +cos) * 0.5 from attackTargetEntityWithCurrentItem.
+        final double directionX = (-dx / distance * BASE_IMPULSE) - Math.sin(radians) * SPRINT_IMPULSE;
+        final double directionZ = (-dz / distance * BASE_IMPULSE) + Math.cos(radians) * SPRINT_IMPULSE;
 
-        // The victim's own back direction is the bearing it would travel on with no displacement at all.
-        final double homeX = dx / distance;
-        final double homeZ = dz / distance;
+        // The victim's own back direction is the bearing it would travel on with no displacement at all, and
+        // that is the same victim - attacker vector, so it must be negated here too.
+        final double homeX = -dx / distance;
+        final double homeZ = -dz / distance;
 
         final double homeAngle = Math.atan2(homeZ, homeX);
         final double pushedAngle = Math.atan2(directionZ, directionX);
