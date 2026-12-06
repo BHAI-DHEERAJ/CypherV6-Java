@@ -3,6 +3,7 @@ package keystrokesmod.mixins.impl.client;
 
 import keystrokesmod.Client;
 import keystrokesmod.event.network.AttackEntityEvent;
+import keystrokesmod.module.impl.combat.HitFlick;
 import keystrokesmod.module.impl.other.SlotHandler;
 import net.minecraft.client.multiplayer.PlayerControllerMP;
 import net.minecraft.client.network.NetHandlerPlayClient;
@@ -45,6 +46,12 @@ public abstract class MixinPlayerControllerMP {
         Client.EVENT_BUS.post(event);
         if (event.isCancelled()) {
             ci.cancel();
+            return;
         }
+
+        // After the cancellation check, so a hit that never goes out never gets a flick in front of
+        // it, and before the C02PacketUseEntity this method is about to queue — which is the whole
+        // point: the look packet has to be ahead of the attack in the buffer, in this tick.
+        HitFlick.onAttack(target);
     }
 }

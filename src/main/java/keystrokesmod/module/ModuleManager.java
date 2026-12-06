@@ -55,6 +55,7 @@ public class ModuleManager {
     public static Scaffold scaffold;
     public static TargetStrafe targetStrafe;
     public static HitSelect hitSelect;
+    public static HitFlick hitFlick;
     public static NoHurtCam noHurtCam;
     public static NoCameraClip noCameraClip;
     public static CustomName customName;
@@ -118,6 +119,7 @@ public class ModuleManager {
         this.addModule(autoClicker = new AutoClicker());
         this.addModule(hitBox = new HitBox());
         this.addModule(hitSelect = new HitSelect());
+        this.addModule(hitFlick = new HitFlick());
         this.addModule(killAura = new KillAura());
         this.addModule(new LBAura());
         this.addModule(legitAura = new LegitAura());
