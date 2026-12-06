@@ -1,6 +1,7 @@
 package keystrokesmod.module.impl.combat;
 
 import keystrokesmod.event.client.ClickEvent;
+import keystrokesmod.event.client.PreTickEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
@@ -20,70 +21,92 @@ import net.minecraft.network.play.client.C03PacketPlayer;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.util.Vec3;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * Faces sideways for an instant before the hit, so the victim is knocked across instead of back,
- * then faces back — the camera never moves.
+ * Snaps the view sideways for exactly one tick, hits from there, and snaps back.
  *
- * <h3>Where the knockback direction comes from</h3>
+ * <p>Everything happens inside the single tick of the click, and the turn is real — written to
+ * {@code rotationYaw} and sent on a look packet — because the server only ever registers a rotation
+ * it has been told about.
  *
- * <p>In 1.8 an attack packet carries no angle of its own. {@code C02PacketUseEntity} is an entity id
- * and an action, nothing more. The direction a victim travels is decided by
+ * <h3>Where the knockback direction actually comes from</h3>
+ *
+ * <p>In 1.8 an attack packet carries no angle. {@code C02PacketUseEntity} is an entity id and an
+ * action, nothing more. The direction a victim travels is decided by
  * {@code EntityPlayer#attackTargetEntityWithCurrentItem}, which reads the attacker's own
- * {@code rotationYaw} and feeds it to {@code addVelocity(-sin yaw, ·, cos yaw)}.</p>
+ * {@code rotationYaw} and passes it to {@code addVelocity(-sin yaw, ·, cos yaw)}.</p>
  *
- * <p>The yaw the <i>server</i> reads there is its own copy of the player, which is only ever updated
- * by a {@code C03PacketPlayer}. So the question this module answers is not "what angle do I put on the
- * hit" — there is nowhere to put one — but "what did the server last hear my yaw to be, at the moment
- * it handles this hit".</p>
+ * <p>And the yaw that matters there is the server's copy of the player, which is only ever updated
+ * by a {@code C03PacketPlayer}. So the question is not "what angle do I put on the hit" — there is
+ * nowhere to put one — but "what did the server last hear my yaw to be, when it handles this hit".</p>
  *
- * <h3>Why the flick has to be sent, not just set</h3>
+ * <h3>Why the turn has to be real</h3>
  *
- * <p>The tempting implementation is to set a silent rotation and let the tick's movement packet carry
- * it. That lands one hit late, permanently, and for a reason worth spelling out. Vanilla's
- * {@code Minecraft.runTick} resolves the crosshair first
- * ({@code entityRenderer.getMouseOver(1.0F)}), dispatches the attack next ({@code clickMouse}), and
- * only then ticks the player ({@code theWorld.updateEntities}), which is where the movement packet is
- * written. The attack is therefore always queued <i>before</i> the rotation that tick, and the server
- * processes them in that order — so the hit reads the yaw from before the flick.</p>
- *
- * <p>What does work is writing a look packet at the instant the hit is dispatched, which puts it
- * ahead of the attack in the same buffer with nothing between them. The server then reads the flick
- * when it handles the hit. That single packet is the whole mechanism:</p>
+ * <p>Because that is the only thing the server recognises. A rotation kept only in the client's
+ * silent-rotation slot is invisible to the server until the movement packet of a later tick carries
+ * it, and by then the hit has already been processed with the old angle. Which brings up the second
+ * half of the problem, and it is a matter of ordering inside one tick:</p>
  *
  * <pre>
- * C05PacketPlayerLook(flickYaw, pitch, onGround)   ← inserted, immediately before
- * C02PacketUseEntity(victim, ATTACK)               ← vanilla's own attack, untouched
+ * runTick:
+ *   getMouseOver(1.0F)   crosshair resolved — the victim is now fixed
+ *   clickMouse()         attack written to the buffer
+ *   updateEntities()     onUpdateWalkingPlayer sends the movement packet
  * </pre>
  *
- * <p>It also cleans up after itself. The tick's ordinary movement packet is sent later with the
- * player's real yaw, because this module never writes {@code rotationYaw} — so the flick exists for
- * exactly the gap between those two packets and there is no state left behind, no release to walk
- * back, and nothing to reconcile if the fight ends mid-swing.</p>
+ * <p>The attack is always written <i>before</i> that tick's movement packet, and the server processes
+ * the buffer in order. A yaw set for "this tick" is therefore always read by the <i>previous</i>
+ * attack: one hit late, permanently. That is exactly the shape of a feature that appears to do
+ * nothing.</p>
  *
- * <h3>Why the hit still lands</h3>
+ * <p>So the turn is applied where it can be seen and where it can be ordered. At the head of
+ * {@code PlayerControllerMP.attackEntity} — after the victim is known and before the attack is
+ * queued — the player's real yaw is set to the flick angle and a look packet carrying it is written
+ * immediately. The attack then queues behind that packet, in the same tick, with nothing between
+ * them:</p>
+ *
+ * <pre>
+ * C05PacketPlayerLook(flickYaw, pitch, onGround)   ← inserted here
+ * C02PacketUseEntity(victim, ATTACK)               ← vanilla's own, untouched
+ * </pre>
+ *
+ * <p>Because the yaw is written to {@code rotationYaw} itself and not to the silent slot, three
+ * things follow at once. The server registers the turn twice over — once from the explicit look
+ * packet and once from the ordinary movement packet of the same tick, which now carries the same
+ * angle. The client's own local copy of the attack, which runs a moment later inside
+ * {@code attackEntity}, uses the flicked yaw too, so the victim visibly leaves in the same direction
+ * on this screen as on the server instead of snapping across. And the turn is on screen for the one
+ * tick it exists, which is what a flick is.</p>
+ *
+ * <h3>Why exactly one tick</h3>
+ *
+ * <p>The restore happens at the very start of the next tick, before the crosshair is resolved, so the
+ * flick covers one movement packet and no more. The angle is removed by subtracting the offset that
+ * was added rather than by writing back a remembered value, so any mouse movement the player made in
+ * the meantime survives the snap — the module takes back its own contribution and nothing else.</p>
+ *
+ * <p>One tick is also all a flick should be. Held any longer it stops being a flick and becomes a
+ * camera the player did not ask for; held any shorter and the server has nothing to register.</p>
+ *
+ * <h3>Why the hit still lands from the new angle</h3>
  *
  * <p>The server never inspects the angle of an attack.
  * {@code NetHandlerPlayServer#processUseEntity} checks only {@code canEntityBeSeen} and a squared
  * distance of 36 — 9, or 3 blocks, when line of sight fails. The client resolved the hit with the
- * real crosshair, so the target is legitimate; it is only the facing that changed. Damage, reach and
- * velocity magnitude are all untouched. This module moves the knockback, it does not add to it.</p>
- *
- * <h3>What the player sees</h3>
- *
- * <p>Their own camera, arm and body, because none of the three rotation fields is written. The
- * client's local copy of the attack runs on the real yaw too — {@code PlayerControllerMP.attackEntity}
- * calls {@code attackTargetEntityWithCurrentItem} locally before this module has done anything — so
- * the damage number, the hit sound and the local reaction all stay on the target where they belong.</p>
- *
- * <p>The one thing that is visible on the wire is the extra look packet. It is a single frame of a
- * different facing immediately followed by the real one, which is what the technique is; there is no
- * version of this that both changes the server's yaw for the hit and leaves no trace of it.</p>
+ * real crosshair a fraction earlier in the same tick, so the target is legitimate; only the facing
+ * changed. Damage, reach and velocity magnitude are untouched: this moves the knockback, it does not
+ * add to it.</p>
  */
 public class HitFlick extends Module {
-    /** Right of the view: yaw increases clockwise in 1.8, so a positive offset is a left-hand turn. */
-    private static final float RIGHT = -90.0F;
-    private static final float LEFT = 90.0F;
+    /**
+     * Right of the view. Yaw increases clockwise seen from above, so a positive offset turns to the
+     * player's own right — checked against the knockback vector rather than assumed: facing yaw 0
+     * (positive Z), an offset of +90 gives {@code addVelocity(-sin 90, ·, cos 90)} = {@code (-0.5, ·, 0)},
+     * which pushes the victim towards negative X. Facing positive Z, negative X is the right hand.
+     */
+    private static final float RIGHT = 90.0F;
+    private static final float LEFT = -90.0F;
     private static final float BEHIND = 180.0F;
 
     private static final int SIDE_RIGHT = 0;
@@ -96,19 +119,25 @@ public class HitFlick extends Module {
 
     private final ModeSetting side;
     private final SliderSetting customAngle;
+    private final ButtonSetting visible;
     private final ButtonSetting requireKnockback;
     private final ButtonSetting warnNoKnockback;
     private final ButtonSetting throughWalls;
     private final SliderSetting range;
 
-    /** Written by a click, read once at the attack, and cleared either way. */
-    private int armedTargetId = -1;
-    private float armedYaw;
+    /** Armed by a click: the victim of the attack that is about to leave. */
+    private @Nullable Entity armedTarget;
+
+    /** True between the attack and the start of the next tick, while the camera is actually turned. */
+    private boolean turned;
+
+    /** What was added to the yaw, so the restore removes exactly that and nothing the player did. */
+    private float appliedOffset;
 
     private boolean warned;
 
     public HitFlick() {
-        super("HitFlick", category.combat, "Turns a hit's knockback sideways without moving your view.");
+        super("HitFlick", category.combat, "Turns the view for one tick so the hit knocks back sideways.");
 
         this.registerSetting(side = new ModeSetting("Side", SIDES, 0,
                 "Which way the victim is sent, relative to where you are aiming.\n" +
@@ -116,8 +145,11 @@ public class HitFlick extends Module {
                         "Random picks one per hit.\n" +
                         "Behind turns the hit fully around.\n" +
                         "Custom uses the angle slider."));
-        this.registerSetting(customAngle = new SliderSetting("Angle", 120.0D, 30.0D, 180.0D, 5.0D,
+        this.registerSetting(customAngle = new SliderSetting("Angle", 90.0D, 30.0D, 180.0D, 5.0D,
                 "°", () -> side.getInput() == SIDE_CUSTOM));
+        this.registerSetting(visible = new ButtonSetting("Visible", true,
+                "Turn the actual view for the one tick of the flick, so the turn is on screen.\n" +
+                        "Off keeps the camera still and only the packet carries the angle."));
         this.registerSetting(requireKnockback = new ButtonSetting("Require knockback", true,
                 "Only flick hits that knock back anyway: sprinting, or a Knockback weapon.\n" +
                         "Off flicks every hit, including ones that will not move the victim."));
@@ -131,13 +163,14 @@ public class HitFlick extends Module {
 
     @Override
     public void onEnable() {
-        disarm();
+        reset();
         warned = false;
     }
 
     @Override
     public void onDisable() {
-        disarm();
+        release();
+        reset();
         warned = false;
     }
 
@@ -150,7 +183,9 @@ public class HitFlick extends Module {
     // ------------------------------------------------------------------ arming
 
     /**
-     * The only place a flick is born: the player's own click, about to become an attack.
+     * Records the victim the click is about to hit. The angle itself is measured later, at the
+     * attack, so it is taken from where the victim actually is at that moment rather than a tick
+     * earlier.
      *
      * <p>Deliberately <i>not</i> {@code AttackEntityEvent}. That fires inside
      * {@code PlayerControllerMP.attackEntity}, which every aura and trigger module also reaches, so
@@ -167,7 +202,7 @@ public class HitFlick extends Module {
             return;
         }
 
-        disarm();
+        armedTarget = null;
 
         final MovingObjectPosition over = mc.objectMouseOver;
         if (over == null || over.typeOfHit != MovingObjectPosition.MovingObjectType.ENTITY) {
@@ -175,13 +210,13 @@ public class HitFlick extends Module {
         }
 
         final Entity hit = over.entityHit;
-        if (hit == null || !(hit instanceof EntityLivingBase) || hit == mc.thePlayer) {
+        if (!(hit instanceof EntityLivingBase) || hit == mc.thePlayer) {
             return;
         }
 
         if (!knockbackApplies()) {
             // Once per stretch of hits, not once per click: a player who is not sprinting swings
-            // several times a second and does not need the same line each time.
+            // several times a second and does not need the same line repeated at them.
             if (requireKnockback.isToggled() && warnNoKnockback.isToggled() && !warned) {
                 Utils.sendMessage("&e[HitFlick] &7No knockback on this hit: sprint, or hold a "
                         + "Knockback weapon, or the victim will not be displaced.");
@@ -196,8 +231,7 @@ public class HitFlick extends Module {
             return;
         }
 
-        armedYaw = RotationUtils.normalize(bearingTo(hit) + offset());
-        armedTargetId = hit.getEntityId();
+        armedTarget = hit;
     }
 
     /**
@@ -224,9 +258,6 @@ public class HitFlick extends Module {
             case SIDE_BEHIND:
                 return BEHIND;
             case SIDE_CUSTOM:
-                // The slider is a magnitude, and the sign alone decides the side, so a mirrored flick
-                // is still reachable — Right at 90 and Left at 90 are the same angle from opposite
-                // approaches, and Custom is the way to ask for one side with an unusual amount.
                 return (float) customAngle.getInput();
             default:
                 return RIGHT;
@@ -276,58 +307,144 @@ public class HitFlick extends Module {
             return false;
         }
 
-        return throughWalls.isToggled() || visible(target);
+        return throughWalls.isToggled() || visibleToEye(target);
     }
 
     /** Vanilla's own line-of-sight test, run from the eyes so it matches what the server will do. */
-    private boolean visible(@NotNull Entity target) {
+    private boolean visibleToEye(@NotNull Entity target) {
         final Vec3 eyes = mc.thePlayer.getPositionEyes(1.0F);
         final Vec3 centre = new Vec3(target.posX, target.posY + target.getEyeHeight(), target.posZ);
         return mc.theWorld.rayTraceBlocks(eyes, centre) == null;
     }
 
-    private void disarm() {
-        armedTargetId = -1;
-        armedYaw = 0.0F;
-    }
-
-    // ------------------------------------------------------------------ delivering
+    // ------------------------------------------------------------------ turning
 
     /**
      * Called from the head of {@code PlayerControllerMP.attackEntity}, before the attack is queued.
      *
-     * <h3>Why here, and not on the event next to it</h3>
+     * <h3>Why here</h3>
      *
-     * <p>This is the last point in the tick at which the victim is known and the attack has not been
-     * written yet. Queuing the look packet from here puts it in the buffer immediately ahead of the
-     * {@code C02PacketUseEntity} that follows, in the same tick, which is the only arrangement the
-     * server will read in the right order.</p>
+     * <p>This is the last point in the tick where the victim is known and the attack has not been
+     * written yet, which is exactly the window the ordering needs: the look packet goes into the
+     * buffer, and then vanilla puts the {@code C02PacketUseEntity} behind it.</p>
      *
-     * <p>The flick is matched on entity id and then cleared whether or not it fired. That is what
-     * makes it one-shot: a click whose target walked out of range, or a click that turned out to be
-     * aimed at a block, leaves nothing armed for some later hit to pick up.</p>
+     * <p>Both halves matter. The explicit look packet is what the server reads when it handles the
+     * hit, because the ordinary movement packet of this tick is written too late. And writing
+     * {@code rotationYaw} as well is what makes the turn real — visible for the tick, consistent with
+     * the movement packet that follows, and used by the local copy of the attack so the victim leaves
+     * the same direction on this screen as on the server.</p>
+     *
+     * <p>Cleared whether or not it fires, so a click whose target stepped out of range, or a click
+     * that turned out to be aimed at a block, leaves nothing armed for a later hit to pick up.</p>
      */
     public static void onAttack(@NotNull Entity target) {
         final HitFlick flick = ModuleManager.hitFlick;
-        if (flick == null || !flick.isEnabled() || !flick.isArmedFor(target)) {
+        if (flick == null || !flick.isEnabled()) {
             return;
         }
 
-        final float yaw = flick.armedYaw;
-        flick.disarm();
+        final @Nullable Entity armed = flick.armedTarget;
+        flick.armedTarget = null;
 
-        if (!Utils.nullCheck()) {
+        if (armed == null || armed != target || !Utils.nullCheck()) {
             return;
         }
 
-        // Pitch and the ground flag are the player's own. Only the yaw is the flick: the server keeps
-        // one angle per player, so sending a coherent pitch here avoids a packet that contradicts the
-        // movement update arriving moments later.
-        PacketUtils.sendPacketNoEvent(new C03PacketPlayer.C05PacketPlayerLook(
-                yaw, mc.thePlayer.rotationPitch, mc.thePlayer.onGround));
+        // Two attacks in one tick is possible with a double-click module. Unwind the first flick
+        // before measuring the second, or the offsets would compound and the restore would leave the
+        // camera short of where the player left it.
+        flick.release();
+
+        flick.turn(RotationUtils.normalize(flick.bearingTo(target) + flick.offset()));
     }
 
-    private boolean isArmedFor(@NotNull Entity target) {
-        return armedTargetId != -1 && armedTargetId == target.getEntityId();
+    /**
+     * Applies the flick: the view, the packet, and the record of what was added.
+     *
+     * <p>{@code prevRotationYaw} and the head yaw are written alongside the current yaw so the
+     * renderer interpolates between the same two angles and shows the turn immediately rather than
+     * easing into it over a frame. That is also what keeps the third-person body and the arm in the
+     * same place as the camera for the tick.</p>
+     */
+    private void turn(float yaw) {
+        final EntityPlayer self = mc.thePlayer;
+
+        if (visible.isToggled()) {
+            appliedOffset = wrap(yaw - self.rotationYaw);
+            turned = true;
+
+            self.rotationYaw = yaw;
+            self.prevRotationYaw = yaw;
+            self.rotationYawHead = yaw;
+            self.prevRotationYawHead = yaw;
+        } else {
+            appliedOffset = 0.0F;
+            turned = false;
+        }
+
+        // Sent regardless: even with the view left alone, the server has to have this angle before it
+        // processes the attack, and the movement packet that would otherwise carry it is written
+        // after the attack in this same tick.
+        PacketUtils.sendPacketNoEvent(new C03PacketPlayer.C05PacketPlayerLook(
+                yaw, self.rotationPitch, self.onGround));
+    }
+
+    /**
+     * Puts the camera back at the start of the next tick, before anything reads it.
+     *
+     * <p>Subtracting the offset rather than writing back a remembered yaw is what preserves whatever
+     * the player did with the mouse during the tick. The module removes its own contribution and
+     * leaves the rest of the yaw exactly as it found it, so a flick never accumulates drift — the
+     * failure mode of restoring a stored value, where every flick quietly steals a few degrees.</p>
+     */
+    @EventListener(priority = 10)
+    public void onPreTick(@NotNull PreTickEvent event) {
+        if (turned) {
+            release();
+        }
+    }
+
+    /** Removes the offset once. Safe to call when nothing is applied. */
+    private void release() {
+        if (!turned) {
+            appliedOffset = 0.0F;
+            return;
+        }
+
+        final EntityPlayer self = mc.thePlayer;
+        turned = false;
+
+        if (self != null && appliedOffset != 0.0F) {
+            final float restored = RotationUtils.normalize(self.rotationYaw - appliedOffset);
+
+            self.rotationYaw = restored;
+            self.prevRotationYaw = restored;
+            self.rotationYawHead = restored;
+            self.prevRotationYawHead = restored;
+        }
+
+        appliedOffset = 0.0F;
+    }
+
+    private void reset() {
+        armedTarget = null;
+    }
+
+    /**
+     * Wraps to plus or minus 180, matching the convention the click GUI and {@code rotationYaw} use.
+     *
+     * <p>Written out rather than calling {@code MathHelper.wrapAngleTo180_float} for the same reason
+     * the bearing is: this is the arithmetic the whole module rests on, and it should be readable
+     * where it is used.</p>
+     */
+    private static float wrap(float angle) {
+        angle %= 360.0F;
+        if (angle >= 180.0F) {
+            angle -= 360.0F;
+        }
+        if (angle < -180.0F) {
+            angle += 360.0F;
+        }
+        return angle;
     }
 }
