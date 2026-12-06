@@ -1,6 +1,7 @@
 package keystrokesmod.module.impl.combat;
 
 import keystrokesmod.event.player.PreMotionEvent;
+import keystrokesmod.event.player.PostUpdateEvent;
 import keystrokesmod.event.player.PreUpdateEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
@@ -17,6 +18,8 @@ import keystrokesmod.utility.aim.AimSimulator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.enchantment.EnchantmentHelper;
+import net.minecraft.potion.Potion;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
@@ -194,6 +197,12 @@ public class KBDisplacement extends Module {
     /** Whether the no-knockback warning has already been said, so it is not repeated every tick. */
     private boolean warned;
 
+    /** Whether the keys wanted a sprint at the start of this tick, before vanilla's onLivingUpdate ran. */
+    private boolean recordingSprint;
+
+    /** Set once a sprint hit has been delivered, so the swing it just cancelled is not counted as sprinting. */
+    private boolean clearDelivered;
+
     /** The entity currently being displaced, held weakly so a dead one cannot keep the module reporting. */
     private WeakReference<EntityLivingBase> aimed;
 
@@ -240,6 +249,8 @@ public class KBDisplacement extends Module {
         appliedOffset = 0.0F;
         targetId = -1;
         releaseYaw = Float.NaN;
+        recordingSprint = false;
+        clearDelivered = false;
     }
 
     /**
@@ -318,12 +329,91 @@ public class KBDisplacement extends Module {
      */
     @EventListener(priority = 1)
     public void onPreUpdate(@NotNull PreUpdateEvent event) {
+        // Read before vanilla's onLivingUpdate runs. It has not cleared the sprint flag yet, so this is the only
+        // point in the tick where a held Ctrl still reads as "wants to sprint". See sprintWanted().
+        recordingSprint = wantsSprintThisTick();
+
         if (hold()) {
             return;
         }
         // Nothing to hold this tick. The camera is still displaced from the last one, so it is walked back
         // here rather than snapped: it is the player's view and it really is a few degrees off.
         advanceRelease();
+    }
+
+    /**
+     * Re-checks the sprint state on the other side of the tick.
+     *
+     * <p>Timing is the whole reason this method exists. In {@code Minecraft.runTick} the order is: the player
+     * ticks ({@code EntityPlayerSP.onUpdate} → {@code onLivingUpdate}, which both re-asserts and clears
+     * sprinting), then {@code clickMouse()} runs. A sprint hit makes vanilla call {@code setSprinting(false)}
+     * immediately after it applies the knockback, so by {@code PreUpdateEvent} of the <i>next</i> tick
+     * {@code isSprinting()} reads false — and it keeps reading false, because {@code onLivingUpdate} only
+     * restores it later in the same tick. Checking there meant every swing in a fast exchange was judged to
+     * have no sprint and the module gave up before the hit landed. {@code PostUpdateEvent} is after
+     * {@code onLivingUpdate}, so the flag has been restored to whatever the held keys actually say.</p>
+     */
+    @EventListener
+    public void onPostUpdate(@NotNull PostUpdateEvent event) {
+        if (recordingAllowed() && wantsSprintThisTick()) {
+            clearDelivered = false;
+        }
+    }
+
+    /**
+     * Whether the server will apply a yaw-driven impulse to the <i>upcoming</i> hit.
+     *
+     * <p>The condition vanilla uses is not "is the player sprinting right now", it is "is the attack carrying
+     * sprint knockback". A player holding Ctrl and pushing forward into a target carries it even in the tick
+     * right after a previous hit cleared the flag, because the swing was already in flight when it was cleared.
+     * Judging that as "no sprint" is what made the module refuse to aim on the first swing of every exchange —
+     * exactly when the hit matters.</p>
+     *
+     * <p>So an unbroken run of held-Ctrl ticks counts, which is how holding Ctrl actually behaves, and a
+     * lingering sprint flag counts too. The one case deliberately excluded is a sprint that has already been
+     * spent: {@code clearDelivered} is set by {@link #onPostUpdate} after a sprint hit, so the module does not
+     * promise displacement for the follow-up swing that vanilla has just cancelled the sprint for.</p>
+     */
+    private boolean knockbackApplies() {
+        final EntityPlayer self = mc.thePlayer;
+
+        if (EnchantmentHelper.getKnockbackModifier(self) > 0) {
+            return true;
+        }
+
+        if (self.isSprinting()) {
+            return true;
+        }
+
+        return recordingSprint && !clearDelivered;
+    }
+
+    /** The vanilla sprint conditions, read from the keys rather than from the flag that combat clears. */
+    private boolean wantsSprintThisTick() {
+        if (!recordingAllowed()) {
+            return false;
+        }
+
+        final EntityPlayer self = mc.thePlayer;
+
+        // Creative flight and blindness both suppress sprint outright.
+        if (self.capabilities.isFlying || self.isPotionActive(Potion.blindness)) {
+            return false;
+        }
+
+        final boolean hurt = self.getHealth() <= 6.0F;
+        final float threshold = hurt ? 0.8F : 0.3F;
+
+        // Vanilla will not keep sprinting into a wall or backwards.
+        if (self.isCollidedHorizontally || mc.thePlayer.movementInput.moveForward < threshold) {
+            return false;
+        }
+
+        return mc.gameSettings.keyBindSprint.isKeyDown();
+    }
+
+    private boolean recordingAllowed() {
+        return Utils.nullCheck() && mc.currentScreen == null;
     }
 
     /**
@@ -450,16 +540,6 @@ public class KBDisplacement extends Module {
         }
 
         return airborne ? fitted : 0.0F;
-    }
-
-    /** Whether the server will apply a yaw-driven impulse to this hit at all. */
-    private boolean knockbackApplies() {
-        final EntityPlayer self = mc.thePlayer;
-        if (self.isSprinting()) {
-            return true;
-        }
-        // getKnockbackModifier on the held item: a Knockback sword replaces the sprint requirement.
-        return net.minecraft.enchantment.EnchantmentHelper.getKnockbackModifier(self) > 0;
     }
 
     /**
