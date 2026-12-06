@@ -1,7 +1,5 @@
 package keystrokesmod.module.impl.combat;
 
-import keystrokesmod.event.network.AttackEntityEvent;
-import keystrokesmod.event.player.MoveInputEvent;
 import keystrokesmod.event.player.PreMotionEvent;
 import keystrokesmod.event.player.PreUpdateEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
@@ -13,10 +11,8 @@ import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.script.classes.Vec3;
-import keystrokesmod.utility.MoveUtil;
 import keystrokesmod.utility.RotationUtils;
 import keystrokesmod.utility.Utils;
-import keystrokesmod.utility.aim.AimSimulator;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -29,31 +25,31 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Turns your aim just before the hit lands, so the opponent is knocked sideways instead of straight back.
+ * Turns your aim just before the hit lands, so the opponent is knocked to the side instead of straight back.
  *
  * <h3>Why the aim decides the knockback</h3>
  *
- * <p>Knockback is not a property of the hit, it is a property of the attacker's facing. The server applies
- * it in {@code EntityPlayer.attackTargetEntityWithCurrentItem}, and the only thing deciding direction is
- * this line:</p>
+ * <p>Knockback is not a property of the hit, it is a property of the attacker's facing. The server applies it
+ * in {@code EntityPlayer.attackTargetEntityWithCurrentItem}, and the only thing deciding direction is this
+ * line:</p>
  *
  * <pre>
  * targetEntity.addVelocity(-sin(attacker.rotationYaw) * i * 0.5, 0.1, cos(attacker.rotationYaw) * i * 0.5)
  * </pre>
  *
  * <p>Two consequences follow, and the module is built entirely on them. The direction is the attacker's yaw
- * at the moment the attack is processed — not the target's position, and not the angle the damage came
- * from. And the {@code rotationYaw} read there is the yaw of the last movement packet the server received,
- * because that is the only copy the server has.</p>
+ * when the attack is processed — not the target's position, and not the angle the damage came from. And the
+ * {@code rotationYaw} read there is the yaw of the last movement packet the server received, because that is
+ * the only copy the server has.</p>
  *
- * <p>So a rotation sent before the attack decides where the victim travels. Face the target so the hit
- * lands, then displace the yaw by a fixed angle, and the knockback leaves at that angle: forty-five sends
- * them off the diagonal, ninety sends them across their own back. It is purely positional — the velocity
- * magnitude is untouched and the reach is unchanged. It does not hit harder, further, or more often.</p>
+ * <p>So a rotation sent before the attack decides where the victim travels. Face the target so the hit lands,
+ * then displace the yaw by a fixed angle, and the knockback leaves at that angle. It is purely positional:
+ * the velocity magnitude is untouched and the reach is unchanged. It does not hit harder, further, or more
+ * often, and the module does not touch the target's own velocity — the server derives that from your yaw.</p>
  *
  * <h3>The order the client actually ticks in</h3>
  *
- * <p>This is the part that makes or breaks the module, and it is not the order one would expect.</p>
+ * <p>This is the part that makes or breaks the module, and it is not the order one would expect:</p>
  *
  * <ol>
  *     <li>{@code Minecraft.runTick} processes the queued attack first: {@code clickMouse} runs
@@ -63,43 +59,47 @@ import java.util.List;
  *     <li>The crosshair raycast runs later still, in the render pass.</li>
  * </ol>
  *
- * <p>The consequence is that the rotation published at step 2 is what the server holds when it processes the
- * attack sent at step 1 of the <i>next</i> tick. That is exactly what the module needs — and it is also why
- * the aim has to be in place before the swing rather than eased toward it. A displacement that is only half
- * complete when the click is captured displaces the hit by half the angle, or misses. So the aim is written
- * whole in the tick it is decided, which is also what the technique is: a flick, not a drift.</p>
+ * <p>The rotation published at step 2 is what the server holds when it processes the attack sent at step 1 of
+ * the <i>next</i> tick. A rotation written on one tick therefore shapes the knockback of the next click,
+ * which is why holding the mouse displaces every hit rather than every other one.</p>
  *
- * <h3>The failure mode that has to be designed around</h3>
+ * <h3>Why the rotation is relative to your aim, not to the target</h3>
  *
- * <p>The raycast at step 3 uses the rotation from step 2, so displacing the yaw moves the crosshair off the
- * opponent. Get it wrong and the click resolves to air — a module that looks like it is working is simply
- * not hitting. Three things prevent it:</p>
+ * <p>The obvious implementation aims at the opponent and then adds the angle. That is wrong for this module,
+ * for two reasons. It hides your aim — the player can no longer aim high, low, or ahead, and the result is an
+ * aura wearing the name of a displacement. And it makes the displacement depend on a target lock, so it is
+ * active whenever anyone is near rather than when you are actually swinging at them.</p>
  *
- * <ul>
- *     <li><b>The offset is fitted to the hit box.</b> Each corner of the victim's bounding box, grown by
- *     vanilla's 0.1 collision border, is turned into a yaw offset from the straight aim, which gives the
- *     range of angles that still land on the box. The requested offset is used if it falls inside that
- *     range, and the largest offset that does is used if it does not. A partially displaced hit beats a
- *     missed one. Turning the check off allows the full angle at the cost of hits.</li>
- *     <li><b>Reach and line of sight are checked.</b> The aim is only solved for an opponent inside reach
- *     and down a corridor of open air; displacing toward a wall is a wasted click.</li>
- *     <li><b>The target is not tracked through the crosshair.</b> Reading {@code objectMouseOver} would be
- *     circular: the displaced yaw is what produces that raycast, so a displacement that grazed the edge of
- *     the box would lose the target, release the aim, find it again, and oscillate every tick. The target is
- *     resolved from the player's own view direction instead, so the aim never depends on its own output.</li>
- * </ul>
+ * <p>Instead the yaw is your own yaw plus the offset, and your pitch is left completely alone. The module only
+ * ever nudges the direction you were already hitting in, which is what the technique is. If your aim is not on
+ * the opponent's box there is no window to displace inside, and nothing happens.</p>
+ *
+ * <h3>The limit that shapes the whole design</h3>
+ *
+ * <p>An offset only helps if the click still lands, and the click is resolved by a raycast from the rotation
+ * this module writes. The angular width of an opponent's hit box is small and shrinks with range: about
+ * twenty-two degrees at one block, eleven at two, and seven and a half at three. So a ninety degree request
+ * cannot be applied at fight range without missing entirely.</p>
+ *
+ * <p>Every offset is therefore fitted to the box rather than applied blindly. The corners of the victim's
+ * bounding box, grown by vanilla's 0.1 collision border, are turned into the range of yaw offsets that still
+ * land, relative to your current aim, and the largest offset inside that range is used. A partially displaced
+ * hit beats a missed one, and the angle actually applied is what the module reports — reporting the request
+ * would show a number that is never true.</p>
  *
  * <h3>Real rotation, the way GigaLB does it</h3>
  *
- * <p>The rotation is applied exactly as {@code GigaLB} applies its placement rotation: the yaw is written to
- * {@code RotationHandler}, published on the movement packet, and with <i>Visible</i> on it is also written to
- * the player's own {@code rotationYaw}, so the camera turns and the corridor being hit along is visible.
- * {@code prevRotationYaw} is written alongside, so the renderer does not interpolate the camera in from the
- * old angle and lag the hit by a frame.</p>
+ * <p>The rotation is applied exactly as {@code GigaLB} applies its placement rotation: the yaw goes to
+ * {@code RotationHandler}, is published on the movement packet, and with <i>Visible</i> on it is also written
+ * to the player's own {@code rotationYaw} so the camera turns with the server. {@code prevRotationYaw} is
+ * written alongside it, so the renderer does not interpolate the camera in from the old angle and lag the hit
+ * by a frame.</p>
  *
- * <p>Visible mode has a side effect that has to be answered: vanilla builds the movement vector from
- * {@code rotationYaw}, so a displaced camera walks you diagonally. The move fix remaps WASD so the world
- * heading you asked for survives — the same remap {@code RotationHandler} uses for its silent fix.</p>
+ * <p>Because the offset is added to whatever the player is already looking at, the camera stays under their
+ * control: they can keep aiming through it, and when the displacement stops the last added angle is subtracted
+ * back out. That subtraction happens at the top of every tick, before the aim is read — without it, each tick
+ * would add a fresh offset on top of the one already in the camera and the view would walk round on its own.
+ * Undoing and re-applying inside a single tick is invisible, since the render happens after both.</p>
  */
 public class KBDisplacement extends Module {
     private static final String[] MODES = new String[]{"Side", "Diagonal", "Behind", "Custom"};
@@ -115,45 +115,37 @@ public class KBDisplacement extends Module {
     /** Half a degree: fine enough that the fitted offset hugs the window instead of sitting inside it. */
     private static final float FIT_STEP = 0.5F;
 
-    /** How far off the view direction an opponent may sit and still be the one being aimed at. */
-    private static final float CONE = 14.0F;
+    /** How far off your aim an opponent may sit and still be the one you are swinging at. */
+    private static final float CONE = 16.0F;
 
     private final ModeSetting mode;
     private final ModeSetting side;
     private final SliderSetting angle;
     private final ButtonSetting visible;
-    private final ButtonSetting moveFix;
     private final ButtonSetting hitCheck;
     private final SliderSetting tolerance;
     private final ButtonSetting lineOfSight;
     private final ButtonSetting onlyPlayers;
     private final ButtonSetting onlySprinting;
     private final SliderSetting range;
-    private final SliderSetting returnSpeed;
-    private final ButtonSetting smoothBack;
 
-    /** Live aim, absolute. Client thread only. */
-    private float currentYaw;
-    private float currentPitch;
-
-    /** The player's own view when the aim was taken over. Input is authored against this. */
-    private float viewYaw;
-    private float viewPitch;
-
-    /** True while this module is driving the aim. */
+    /** True while this module is currently adding an offset to your aim. */
     private boolean active;
 
-    /** True while the camera is being eased back after a displacement. */
-    private boolean returning;
+    /** The yaw being sent, already displaced. */
+    private float aimYaw;
 
-    /** Id of the entity being aimed at, so a hit can be matched to it. */
-    private int targetId = -1;
+    /** The pitch being sent. Always the player's own; held only so the publish is one call. */
+    private float aimPitch;
 
-    /** Set when an attack left with this aim; consumed on the tick after. */
-    private boolean displaced;
+    /** The offset currently added to the camera, so it can be subtracted back out exactly. */
+    private float injectedOffset;
 
-    /** The displacement last actually applied, in degrees. Reported, so it can be seen being clamped. */
+    /** The offset last applied, in degrees, for the info line. */
     private float appliedOffset;
+
+    /** Id of the entity the offset was fitted against. Reporting only. */
+    private int targetId = -1;
 
     public KBDisplacement() {
         super("KBDisplacement", category.combat,
@@ -170,13 +162,11 @@ public class KBDisplacement extends Module {
         this.registerSetting(visible = new ButtonSetting("Visible", true,
                 "Turn the camera with the server, like GigaLB. Off keeps your screen still and still sends " +
                         "the rotation."));
-        this.registerSetting(moveFix = new ButtonSetting("Move fix", true,
-                "Keep WASD pointing where you are looking while the camera is displaced."));
         this.registerSetting(hitCheck = new ButtonSetting("Hit check", true,
-                "Reduce the displacement until it still lands on the opponent's box. Turning this off lets " +
-                        "a large angle drop the click."));
+                "Fit the offset to the opponent's hit box so the click still lands. Turning this off sends " +
+                        "the full angle and drops hits that a box this small cannot take."));
         this.registerSetting(tolerance = new SliderSetting("Tolerance", 0.0, -10.0, 10.0, 0.5,
-                "How far the aimed pitch may sit below the middle of the box. Hit check only."));
+                "How far the fitted window may extend past the box. Hit check only."));
         this.registerSetting(lineOfSight = new ButtonSetting("Line of sight", true,
                 "Do not displace when the displaced aim would be looking into a wall."));
         this.registerSetting(onlyPlayers = new ButtonSetting("Only players", false,
@@ -184,57 +174,33 @@ public class KBDisplacement extends Module {
         this.registerSetting(onlySprinting = new ButtonSetting("Only sprinting", false,
                 "Displace only on a sprint hit, where the knockback is strongest."));
         this.registerSetting(range = new SliderSetting("Range", 3.0, 1.0, 6.0, 0.1,
-                "Reach used while aiming. Vanilla is 3."));
-        this.registerSetting(returnSpeed = new SliderSetting("Return speed", 60.0, 5.0, 180.0, 1.0,
-                "Degrees per tick the camera eases back once there is nothing to displace."));
-        this.registerSetting(smoothBack = new ButtonSetting("Smooth back", true,
-                "Ease the camera home on release. Off snaps it back in one tick."));
+                "Reach used to find the opponent you are swinging at. Vanilla is 3."));
     }
 
     @Override
     public void onEnable() {
         active = false;
-        returning = false;
-        displaced = false;
-        targetId = -1;
+        injectedOffset = 0.0F;
         appliedOffset = 0.0F;
-        viewYaw = 0.0F;
-        viewPitch = 0.0F;
-    }
-
-    @Override
-    public void onDisable() {
-        // Nothing may be left published: a stale yaw or a NaN here keeps the player's packets pointed at
-        // an angle nothing is maintaining any more.
-        active = false;
-        returning = false;
-        displaced = false;
         targetId = -1;
-
-        if (Utils.nullCheck()) {
-            if (visible.isToggled()) {
-                mc.thePlayer.rotationYaw = viewYaw;
-                mc.thePlayer.rotationPitch = viewPitch;
-                mc.thePlayer.prevRotationYaw = viewYaw;
-                mc.thePlayer.prevRotationPitch = viewPitch;
-            }
-            clearRotationHandler();
-        }
     }
 
     /**
-     * What was <i>actually</i> applied, not what was asked for.
+     * Hands the aim back.
      *
-     * <p>These are different numbers and pretending otherwise would make the module look broken. An
-     * opponent's hit box only tolerates about eight degrees of yaw offset at normal fight range and half
-     * that at full reach, so a ninety degree request is fitted down to a handful of degrees on nearly
-     * every real hit. Reporting the request would hide the only figure worth reading.</p>
+     * <p>On disable the injected angle is subtracted rather than the camera being zeroed: zero is a compass
+     * direction, and writing it would spin the player to face north.</p>
      */
     @Override
+    public void onDisable() {
+        undoInjection();
+        deactivate();
+        injectedOffset = 0.0F;
+        active = false;
+    }
+
+    @Override
     public String getInfo() {
-        // Named label, not mode: a local declared as the initializer's own name is in scope from that
-        // initializer onward (JLS 6.3), so a local called mode would shadow the setting field and
-        // mode.getInput() would resolve against a String.
         final String label = MODES[(int) mode.getInput()] + " " + SIDES[(int) side.getInput()];
         if (!active) {
             return label;
@@ -244,69 +210,63 @@ public class KBDisplacement extends Module {
     }
 
     /**
-     * Decides this tick's displacement and publishes it.
+     * Decides this tick's offset and publishes it.
      *
-     * <p>Priority 1: ahead of the move fix and ahead of every other module that publishes a rotation, so
-     * whatever is set here is what the rest of the tick reads.</p>
+     * <p>Priority 1: ahead of every other module that publishes a rotation, so whatever is set here is what
+     * the rest of the tick reads.</p>
      */
     @EventListener(priority = 1)
     public void onPreUpdate(@NotNull PreUpdateEvent event) {
-        // Any attack sent with this aim has already been processed by now; see the class notes on packet
-        // ordering. Consume the flag so it cannot be read as a hit on a later tick.
-        final boolean hitLanded = displaced;
-        displaced = false;
+        // Whatever the previous tick added is taken back out first. The aim read below has to be the
+        // player's own: reading a camera that already carries last tick's offset would add a fresh offset on
+        // top of it every tick, and the view would walk round on its own. Undoing and re-applying inside one
+        // tick is invisible, because the render happens after both.
+        undoInjection();
 
         if (!Utils.nullCheck() || mc.currentScreen != null) {
-            idle(hitLanded);
+            deactivate();
             return;
         }
 
-        final EntityLivingBase target = resolveTarget();
+        // The player's own aim, read before anything is written this tick. Everything below is relative to
+        // it, which is what keeps the module a nudge rather than a target lock.
+        final float viewYaw = mc.thePlayer.rotationYaw;
+        final float viewPitch = mc.thePlayer.rotationPitch;
+
+        final EntityLivingBase target = resolveTarget(viewYaw);
         if (target == null
                 || (onlyPlayers.isToggled() && !(target instanceof EntityPlayer))
                 || (onlySprinting.isToggled() && !mc.thePlayer.isSprinting())) {
-            idle(hitLanded);
+            deactivate();
             return;
         }
 
-        final Vec3 targetEyes = new Vec3(target.getPositionEyes(1.0F));
-        if (distanceSq(targetEyes) > range.getInput() * range.getInput()) {
-            idle(hitLanded);
+        final float requested = signedOffset();
+        final float fitted = hitCheck.isToggled()
+                ? fit(yawWindow(target, viewYaw), requested)
+                : requested;
+
+        // Zero means there is no offset that both goes the requested way and still lands. Your aim is
+        // either off the box or already as far to one side as the box allows, so there is nothing to add.
+        if (fitted == 0.0F) {
+            deactivate();
             return;
         }
 
-        final float toTarget = PlayerRotation.getYaw(targetEyes);
-        final float toTargetPitch = PlayerRotation.getPitch(targetEyes);
-
-        final float signed = signedOffset();
-        final float[] window = hitCheck.isToggled() ? yawWindow(target, toTarget) : null;
-        final float fitted = window == null ? signed : fit(window, signed);
-
-        final float finalYaw;
-        if (lineOfSight.isToggled() && !hasSight(toTarget + fitted, toTargetPitch)) {
-            // The displaced ray is in a wall. The straight aim is still the hit that is otherwise happening,
-            // so send that: refusing to displace costs the displacement on this tick, not the hit.
-            finalYaw = toTarget;
-            appliedOffset = 0.0F;
-        } else {
-            finalYaw = toTarget + fitted;
-            appliedOffset = fitted;
+        final float displaced = RotationUtils.normalize(viewYaw + fitted);
+        if (lineOfSight.isToggled() && !hasSight(displaced, viewPitch)) {
+            // The displaced ray is in a wall. The straight aim is the hit that is otherwise happening, so
+            // send that: refusing to displace costs the displacement on this tick, not the hit.
+            deactivate();
+            return;
         }
 
-        if (!active) {
-            // Taken over this tick. The view is read before anything is written, so it is genuinely the
-            // direction the player was facing, which is what the move fix needs.
-            viewYaw = mc.thePlayer.rotationYaw;
-            viewPitch = mc.thePlayer.rotationPitch;
-            active = true;
-            returning = false;
-        }
-
-        // Written whole rather than stepped: the click that carries this rotation is captured before the
-        // next tick's handlers run, so a partial displacement would be sent as a partial angle.
-        currentYaw = RotationUtils.normalize(finalYaw);
-        currentPitch = MathHelper.clamp_float(toTargetPitch, -90.0F, 90.0F);
+        aimYaw = displaced;
+        aimPitch = viewPitch;
+        appliedOffset = fitted;
         targetId = target.getEntityId();
+        active = true;
+        injectedOffset = fitted;
 
         publish();
     }
@@ -324,181 +284,80 @@ public class KBDisplacement extends Module {
         if (!active) {
             return;
         }
-        event.setYaw(currentYaw);
-        event.setPitch(currentPitch);
+        event.setYaw(aimYaw);
+        event.setPitch(aimPitch);
     }
 
     /**
-     * Records that an attack left while the aim was displaced.
+     * Takes back exactly what this module added to the camera.
      *
-     * <p>Priority -1, after the modules that decide whether to attack at all: a swing cancelled by a
-     * HitSelect or an aura never reaches here, so it is never counted as a displaced hit.</p>
+     * <p>An inverse, not a restore: any mouse movement made while the offset was applied survives, and only
+     * the few degrees this module contributed are removed. That is what keeps a real rotation from drifting
+     * the player's view a little further off after every fight.</p>
+     *
+     * <p>In silent mode the camera was never written, so there is nothing to undo — the offset only ever
+     * existed on the rotation handler, and the next publish overwrites it.</p>
      */
-    @EventListener(priority = -1)
-    public void onAttack(@NotNull AttackEntityEvent event) {
-        if (!active || !(event.getTarget() instanceof EntityLivingBase)) {
+    private void undoInjection() {
+        if (injectedOffset == 0.0F) {
             return;
         }
-        if (event.getTarget().getEntityId() == targetId) {
-            displaced = true;
+
+        final EntityPlayer self = mc.thePlayer;
+        if (self != null && visible.isToggled()) {
+            final float restored = RotationUtils.normalize(self.rotationYaw - injectedOffset);
+            self.rotationYaw = restored;
+            // Written alongside: the renderer interpolates from prevRotationYaw, and leaving it stale would
+            // show the camera easing in from the displaced angle a tick after the undo.
+            self.prevRotationYaw = restored;
         }
+
+        injectedOffset = 0.0F;
     }
 
     /**
-     * Remaps WASD so a displaced camera still walks where the player asked.
+     * Stops displacing and hands the server's yaw back to the camera.
      *
-     * <p>Vanilla builds the movement vector from {@code rotationYaw}, so writing the camera yaw directly also
-     * swings the walk round by the displacement. The heading the player intended is taken from the view yaw
-     * recorded at takeover, and the nearest of the nine input pairs that reproduces it against the displaced
-     * yaw is sent instead — the same construction {@code RotationHandler} uses for its silent fix. Only
-     * meaningful when the camera is actually displaced; in silent mode the camera was never touched, so
-     * vanilla never lost the heading.</p>
+     * <p>The camera itself was already returned by {@link #undoInjection()} at the top of the tick, so this
+     * only has to point the rotation handler at the player's own aim again.</p>
      */
-    @EventListener(priority = 2)
-    public void onMoveInput(@NotNull MoveInputEvent event) {
-        if ((!active && !returning) || !visible.isToggled() || !moveFix.isToggled()) {
-            return;
-        }
-        if (event.getForward() == 0.0F && event.getStrafe() == 0.0F) {
-            return;
-        }
-
-        final double heading = MathHelper.wrapAngleTo180_double(
-                Math.toDegrees(MoveUtil.direction(viewYaw, event.getForward(), event.getStrafe())));
-
-        float closestForward = 0.0F;
-        float closestStrafe = 0.0F;
-        float closestDifference = Float.MAX_VALUE;
-
-        for (float forward = -1.0F; forward <= 1.0F; forward += 1.0F) {
-            for (float strafe = -1.0F; strafe <= 1.0F; strafe += 1.0F) {
-                if (strafe == 0.0F && forward == 0.0F) {
-                    continue;
-                }
-
-                final double predicted = MathHelper.wrapAngleTo180_double(
-                        Math.toDegrees(MoveUtil.direction(currentYaw, forward, strafe)));
-                final float difference = (float) Math.abs(heading - predicted);
-
-                if (difference < closestDifference) {
-                    closestDifference = difference;
-                    closestForward = forward;
-                    closestStrafe = strafe;
-                }
-            }
-        }
-
-        event.setForward(closestForward);
-        event.setStrafe(closestStrafe);
-    }
-
-    /**
-     * Hands the aim back when there is nothing to displace.
-     *
-     * @param hitLanded whether the previous tick's attack left displaced. A hit that has already gone needs
-     *                  no lingering aim, so the camera is returned without the usual easing.
-     */
-    private void idle(boolean hitLanded) {
+    private void deactivate() {
         targetId = -1;
+        appliedOffset = 0.0F;
 
-        if (active) {
-            stopDrivingAim(hitLanded);
-        }
-
-        if (!returning) {
+        if (!active) {
             return;
         }
 
-        final float step = (float) returnSpeed.getInput();
-        currentYaw = AimSimulator.rotMove(viewYaw, currentYaw, step);
-        currentPitch = AimSimulator.rotMove(viewPitch, currentPitch, step);
-
-        if (Math.abs(RotationUtils.normalize(currentYaw - viewYaw)) < 0.01F
-                && Math.abs(currentPitch - viewPitch) < 0.01F) {
-            // Home. The camera is already the player's own again, so clearing the handler hands it back
-            // without a visible jump.
-            currentYaw = viewYaw;
-            currentPitch = viewPitch;
-            if (visible.isToggled()) {
-                writeCamera(viewYaw, viewPitch);
-            }
-            clearRotationHandler();
-            returning = false;
-            return;
-        }
-
-        if (visible.isToggled()) {
-            writeCamera(currentYaw, currentPitch);
-        }
-    }
-
-    /**
-     * Stops displacement and starts handing the camera back.
-     *
-     * <p>In silent mode the return is a single packet, which is an ordinary rotation change and not worth
-     * easing. In visible mode the camera is displaced, so the handler is cleared at once (the camera is the
-     * real yaw from here on) and the camera itself eases home, which also walks the server's view back
-     * smoothly because the camera yaw is what the movement packet carries.</p>
-     */
-    private void stopDrivingAim(boolean immediate) {
         active = false;
-        displaced = false;
+        injectedOffset = 0.0F;
 
-        if (!Utils.nullCheck()) {
-            returning = false;
-            return;
+        if (Utils.nullCheck()) {
+            RotationHandler.setRotationYaw(mc.thePlayer.rotationYaw);
+            RotationHandler.setRotationPitch(mc.thePlayer.rotationPitch);
         }
-
-        if (!visible.isToggled()) {
-            returning = false;
-            clearRotationHandler();
-            return;
-        }
-
-        if (immediate || !smoothBack.isToggled()) {
-            returning = false;
-            currentYaw = viewYaw;
-            currentPitch = viewPitch;
-            writeCamera(viewYaw, viewPitch);
-            clearRotationHandler();
-            return;
-        }
-
-        returning = true;
-        clearRotationHandler();
     }
 
     private void publish() {
-        RotationHandler.setRotationYaw(currentYaw);
-        RotationHandler.setRotationPitch(currentPitch);
+        RotationHandler.setRotationYaw(aimYaw);
+        RotationHandler.setRotationPitch(aimPitch);
 
-        if (visible.isToggled()) {
-            writeCamera(currentYaw, currentPitch);
+        if (!visible.isToggled()) {
+            return;
         }
-    }
 
-    private void writeCamera(float yaw, float pitch) {
         final EntityPlayer self = mc.thePlayer;
-        self.rotationYaw = yaw;
-        self.rotationPitch = pitch;
-        // Written alongside: the renderer interpolates from prevRotationYaw, and leaving it stale would
-        // show the camera easing in from the old angle a tick after the hit has already gone.
-        self.prevRotationYaw = yaw;
-        self.prevRotationPitch = pitch;
-    }
-
-    /** Hands the server's yaw back to whatever the player is actually looking at. */
-    private void clearRotationHandler() {
-        RotationHandler.setRotationYaw(mc.thePlayer.rotationYaw);
-        RotationHandler.setRotationPitch(mc.thePlayer.rotationPitch);
+        self.rotationYaw = aimYaw;
+        self.rotationPitch = aimPitch;
+        self.prevRotationYaw = aimYaw;
+        self.prevRotationPitch = aimPitch;
     }
 
     /**
-     * The offset the mode and side ask for, before the fit clamp.
+     * The offset the mode and side ask for, before the fit.
      *
      * <p>For a large angle the sign is close to arbitrary — 170 degrees one way is the same displacement as
-     * 190 the other — which is why the fit works on signed offsets and simply reports the largest that
-     * lands.</p>
+     * 190 the other — which is why the fit works on signed offsets and reports the largest that lands.</p>
      */
     private float signedOffset() {
         final int index = (int) mode.getInput();
@@ -507,13 +366,13 @@ public class KBDisplacement extends Module {
     }
 
     /**
-     * The range of yaw offsets from the straight aim that still land on the opponent's box.
+     * The range of yaw offsets, relative to your aim, that still land on the opponent's box.
      *
-     * <p>Returned as {@code {minOffset, maxOffset, minPitch, maxPitch}} with the offsets already wrapped to
-     * plus or minus 180, so the caller can compare a signed offset directly and never has to reason about the
-     * seam at the 180th meridian.</p>
+     * <p>Returned as {@code {minOffset, maxOffset, minPitch, maxPitch}} with the offsets wrapped to plus or
+     * minus 180, so the caller compares a signed offset directly and never has to reason about the seam at the
+     * 180th meridian.</p>
      */
-    private @Nullable float[] yawWindow(@NotNull EntityLivingBase target, float toTargetYaw) {
+    private float[] yawWindow(@NotNull EntityLivingBase target, float viewYaw) {
         final AxisAlignedBB box = target.getEntityBoundingBox().expand(BORDER, BORDER, BORDER);
 
         boolean found = false;
@@ -527,7 +386,7 @@ public class KBDisplacement extends Module {
                 for (double z : new double[]{box.minZ, box.maxZ}) {
                     final Vec3 corner = new Vec3(x, y, z);
                     final float offset = MathHelper.wrapAngleTo180_float(
-                            PlayerRotation.getYaw(corner) - toTargetYaw);
+                            PlayerRotation.getYaw(corner) - viewYaw);
 
                     // Corners behind the player are not part of the window. A box the eye is inside has
                     // corners on both sides of it, and including the rear ones would describe a window that
@@ -546,7 +405,7 @@ public class KBDisplacement extends Module {
         }
 
         if (!found) {
-            return null;
+            return new float[]{0.0F, 0.0F, 0.0F, 0.0F};
         }
 
         final float margin = (float) tolerance.getInput();
@@ -557,10 +416,9 @@ public class KBDisplacement extends Module {
      * The largest part of the requested offset that still falls inside the window.
      *
      * <p>Walks down from the full angle and stops at the first offset that lands, so the result is the
-     * strongest displacement the current geometry allows rather than the weakest one that happens to fit.
-     * Zero is always inside — the straight aim points at the box by construction — so a fit that finds
-     * nothing returns the full angle rather than nothing, and the caller falls back to the straight hit
-     * through the line of sight check.</p>
+     * strongest displacement the geometry allows rather than the weakest one that happens to fit. Zero is
+     * returned when the requested side has no room at all, which is how the caller learns there is nothing
+     * worth doing.</p>
      */
     private float fit(float[] window, float offset) {
         if (offset == 0.0F) {
@@ -571,11 +429,9 @@ public class KBDisplacement extends Module {
         final int steps = (int) (Math.abs(offset) / FIT_STEP);
 
         for (int i = 0; i <= steps; i++) {
-            final float candidate = Math.abs(offset) - i * FIT_STEP;
-            final float signed = sign * candidate;
-
-            if (signed >= window[0] && signed <= window[1]) {
-                return signed;
+            final float candidate = sign * (Math.abs(offset) - i * FIT_STEP);
+            if (candidate >= window[0] && candidate <= window[1]) {
+                return candidate;
             }
         }
 
@@ -594,16 +450,15 @@ public class KBDisplacement extends Module {
     }
 
     /**
-     * Nearest living, non-bot opponent ahead of the player's view and within reach.
+     * The nearest live opponent your aim is pointing at.
      *
-     * <p>Deliberately not {@code objectMouseOver}: that ray is produced by the rotation this module writes,
-     * so using it as the input would make the aim depend on its own output and oscillate at the edge of the
-     * hit box. The player's own view is the stable reference.</p>
+     * <p>Deliberately not {@code objectMouseOver}: that ray is produced by the rotation this module writes, so
+     * reading it back would make the aim depend on its own output and oscillate at the edge of the box. The
+     * player's own yaw is the stable reference, which is the same rule the rest of the module follows.</p>
      */
-    private @Nullable EntityLivingBase resolveTarget() {
+    private @Nullable EntityLivingBase resolveTarget(float viewYaw) {
         final EntityPlayer self = mc.thePlayer;
         final double reach = range.getInput();
-        final float viewYawNow = active ? viewYaw : self.rotationYaw;
 
         final List<Entity> candidates = mc.theWorld.getEntitiesWithinAABBExcludingEntity(self,
                 self.getEntityBoundingBox().expand(reach, 4.0D, reach));
@@ -631,8 +486,7 @@ public class KBDisplacement extends Module {
             }
 
             final Vec3 eyes = new Vec3(living.getPositionEyes(1.0F));
-            if (Math.abs(MathHelper.wrapAngleTo180_float(
-                    PlayerRotation.getYaw(eyes) - viewYawNow)) > CONE) {
+            if (Math.abs(MathHelper.wrapAngleTo180_float(PlayerRotation.getYaw(eyes) - viewYaw)) > CONE) {
                 continue;
             }
 
