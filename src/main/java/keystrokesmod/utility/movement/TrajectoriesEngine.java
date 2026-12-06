@@ -151,12 +151,6 @@ public class TrajectoriesEngine {
         return hitDistance <= toleranceDegrees;
     }
 
-    /** The live entity the arc lands on, or null. */
-    @Nullable
-    public Entity getHitEntity() {
-        return hitEntity;
-    }
-
     /**
      * Rebuilds the arc for the held item.
      *

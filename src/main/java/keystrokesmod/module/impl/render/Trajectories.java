@@ -149,7 +149,9 @@ public class Trajectories extends Module {
         lastReleaseTick = tick;
         lastReleasedAt = engine.getHitEntity();
 
-        mc.playerController.syncCurrentPlayItem();
+        // syncCurrentPlayItem is private in PlayerControllerMP and the mod already overrides it through
+        // MixinPlayerControllerMP, so the held slot is synced on every attack and place anyway. The
+        // release does not need a second call here.
         PacketUtils.sendPacketNoEvent(new C07PacketPlayerDigging(
                 C07PacketPlayerDigging.Action.RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN));
         mc.thePlayer.stopUsingItem();
