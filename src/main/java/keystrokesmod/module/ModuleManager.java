@@ -38,6 +38,7 @@ public class ModuleManager {
     public static Freeze freeze;
     public static TriggerBot triggerBot;
     public static LegitAura legitAura;
+    public static KBDisplacement kbDisplacement;
     public static BedDefenderLB bedDefenderLB;
     public static BlockPvP blockPvP;
     public static AutoClicker autoClicker;
@@ -119,6 +120,7 @@ public class ModuleManager {
         this.addModule(killAura = new KillAura());
         this.addModule(new LBAura());
         this.addModule(legitAura = new LegitAura());
+        this.addModule(kbDisplacement = new KBDisplacement());
         this.addModule(rageBot = new RageBot());
         this.addModule(reach = new Reach());
 
