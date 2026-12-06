@@ -416,7 +416,9 @@ public class KBDisplacement extends Module {
             return false;
         }
 
-        final MovementInput input = self.movementInput;
+        // movementInput lives on EntityPlayerSP, not on EntityPlayer, so this reads through mc.thePlayer rather
+        // than through the EntityPlayer local above.
+        final MovementInput input = mc.thePlayer.movementInput;
         if (input == null) {
             return false;
         }
