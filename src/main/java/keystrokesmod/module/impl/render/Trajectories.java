@@ -1,10 +1,12 @@
 package keystrokesmod.module.impl.render;
 
+import keystrokesmod.event.client.PreTickEvent;
 import keystrokesmod.event.render.Render3DEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.impl.client.Gui;
 import keystrokesmod.module.setting.impl.ButtonSetting;
+import keystrokesmod.module.setting.impl.DescriptionSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.script.classes.Vec3;
@@ -12,6 +14,7 @@ import keystrokesmod.utility.Theme;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.movement.TrajectoriesEngine;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MovingObjectPosition;
 import org.jetbrains.annotations.NotNull;
@@ -44,6 +47,15 @@ public class Trajectories extends Module {
     private final SliderSetting markerSize;
     private final ModeSetting colorMode;
 
+    private final ButtonSetting autoRelease;
+    private final SliderSetting releaseTolerance;
+
+    /** True while the use key has been cleared, so it can be put back on the next tick. */
+    private boolean releasedUseKey;
+
+    /** The use key's state before it was cleared, restored verbatim rather than assumed to be held. */
+    private boolean useKeyWasDown;
+
     public Trajectories() {
         super("Trajectories", category.render,
                 "Predicts where an arrow or thrown item lands, and marks what it hits.");
@@ -62,6 +74,52 @@ public class Trajectories extends Module {
         this.registerSetting(colorMode = new ModeSetting("Colour", new String[]{"Theme", "Hit result"}, 0,
                 "Theme colours the arc from the client theme. Hit result paints the whole arc by" +
                         " whether the shot connects."));
+
+        this.registerSetting(new DescriptionSetting("Auto release"));
+        this.registerSetting(autoRelease = new ButtonSetting("Auto release", false,
+                "Lets go the moment the arc is on a target, so the shot does not drift off it while" +
+                        " the bow is still drawing."));
+        this.registerSetting(releaseTolerance = new SliderSetting("Tolerance", 1.5, 0.2, 8.0, 0.1, "°",
+                () -> autoRelease.isToggled()));
+    }
+
+    /**
+     * The auto-release check, once per tick.
+     *
+     * <p>Runs on {@link PreTickEvent}, which is posted at the head of {@code Minecraft.runTick} — before
+     * the crosshair is resolved and before the tick's key state is read for the release check. That
+     * ordering is what makes the key clearing work: vanilla's own
+     * {@code if (!keyBindUseItem.isKeyDown()) playerController.onStoppedUsingItem(...)} is later in the
+     * same tick, so it sees the cleared key and performs the release through the path every player
+     * uses. Nothing is faked.</p>
+     *
+     * <p>The arc is refreshed here rather than reused from the render pass, which ran at the end of
+     * the previous frame with a different partial tick. The angle this decides on has to be the angle
+     * the projectile will leave along, and that is the one the upcoming movement packet carries.</p>
+     */
+    @EventListener
+    public void onPreTick(@NotNull PreTickEvent event) {
+        if (releasedUseKey) {
+            // Put back exactly what was there, not `true`. If the player let go of the button during
+            // the tick, restoring a held state would leave the key stuck down and the next click would
+            // be swallowed.
+            KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), useKeyWasDown);
+            releasedUseKey = false;
+        }
+
+        if (!autoRelease.isToggled() || !Utils.nullCheck() || mc.currentScreen != null) {
+            return;
+        }
+
+        // Captured before anything can clear it. On a tick with no release this is simply the
+        // player's live state and is never used.
+        useKeyWasDown = mc.gameSettings.keyBindUseItem.isKeyDown();
+
+        engine.requestUpdate(1.0F);
+
+        if (engine.tryRelease(releaseTolerance.getInput())) {
+            releasedUseKey = true;
+        }
     }
 
     @EventListener

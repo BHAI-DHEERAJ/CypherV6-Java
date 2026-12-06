@@ -14,6 +14,7 @@ import net.minecraft.item.*;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -98,12 +99,84 @@ public class TrajectoriesEngine {
     @Getter
     private boolean applicable;
 
+    /** True when the current arc would actually connect with an entity rather than a block. */
+    @Getter
+    private boolean willHitEntity;
+
+    /**
+     * The narrowest angular distance, in degrees, between the arc and the entity it lands on.
+     *
+     * <p>Zero would mean the centre of the victim's box is exactly on the arc, which does not happen
+     * in a game with discrete mouse steps. A few tenths of a degree is a real shot; several degrees
+     * is an arc that grazes a shoulder because the box was inflated, and is worth waiting on.</p>
+     */
+    @Getter
+    private double hitDistance;
+
+    /** The entity the arc lands on, or null. Same rule as {@link #target}. */
+    @Getter
+    private Entity hitEntity;
+
     private double posX, posY, posZ, motionX, motionY, motionZ;
 
     /** Per-tick gravity for the projectile currently being simulated. */
     private double gravity;
     /** Drag to use while the projectile is inside water, which differs between arrows and throws. */
     private double waterDrag;
+
+    /**
+     * Decides whether the shot should be let go this tick, and lets it go.
+     *
+     * <p>The aim this uses is the player's real one, not an idealised angle. The projectile leaves
+     * along exactly the yaw and pitch the player is looking along, so the only meaningful question is
+     * whether <i>that</i> arc connects.</p>
+     *
+     * <p>A bow is released by releasing the key. That is not a shortcut: {@code Minecraft.runTick}
+     * checks {@code keyBindUseItem.isKeyDown()} and calls {@code onStoppedUsingItem} itself when it is
+     * false, so clearing the key puts the release in the same place in the tick that a human release
+     * occupies — one path, already tested by every player who has ever let go of a bow, rather than a
+     * fabricated {@code C07} packet that would have to stay in sync with the client's own use state.
+     * The key is cleared for exactly one tick and the player's held state is put back afterwards, so a
+     * held mouse button does not read as released to anything else.</p>
+     *
+     * <p>A throwable has no key to release — it is a single right click — so the only lever is the
+     * click itself, which is already the player's. Those are reported as releasable and left to the
+     * caller, which is the honest split: the module can perfect the timing of a bow, and can only tell
+     * the truth about a snowball.</p>
+     *
+     * <h3>What counts as a hit</h3>
+     *
+     * <p>The arc has to have landed on an entity, and the angular distance from that entity's centre
+     * to the arc has to be inside the tolerance. The first test rules out terrain, which is what stops
+     * the setting from firing an arrow into a wall the moment the drop is right. The second is what
+     * "aiming is perfect" means: the inflated hitbox test used for the drawn arc deliberately accepts
+     * grazes, and a graze is precisely the shot worth waiting one more mouse step for.</p>
+     *
+     * <p>Returns false when there is nothing to release, so a bow that is merely held — not drawn, or
+     * drawn too little to fire — is never interrupted.</p>
+     *
+     * @param toleranceDegrees how far the arc may be from the target's centre and still be called perfect
+     * @return true when the shot is inside the tolerance and, for a bow, has been released
+     */
+    public boolean tryRelease(double toleranceDegrees) {
+        if (!applicable || !willHitEntity || hitEntity == null) {
+            return false;
+        }
+
+        if (hitDistance > toleranceDegrees) {
+            return false;
+        }
+
+        final EntityPlayerSP player = mc.thePlayer;
+        if (player == null || !player.isUsingItem()) {
+            // Nothing is being drawn: a throwable is already aimed, and there is no key to let go of.
+            return !arrow;
+        }
+
+        net.minecraft.client.settings.KeyBinding.setKeyBindState(
+                mc.gameSettings.keyBindUseItem.getKeyCode(), false);
+        return true;
+    }
 
     /**
      * Rebuilds the arc for the held item.
@@ -116,6 +189,9 @@ public class TrajectoriesEngine {
         this.predictPoses.clear();
         this.target = null;
         this.applicable = false;
+        this.willHitEntity = false;
+        this.hitEntity = null;
+        this.hitDistance = Double.MAX_VALUE;
 
         final EntityPlayerSP player = mc.thePlayer;
         // Checked before the held item, because SlotHandler reads the player's inventory and would
@@ -272,6 +348,15 @@ public class TrajectoriesEngine {
             final MovingObjectPosition entityHit = getEntityHit(start, end);
             if (entityHit != null) {
                 this.target = entityHit;
+                this.willHitEntity = true;
+                this.hitEntity = entityHit.entityHit;
+                // Measured from the eye along the aim, not from where the arc happened to be when it
+                // crossed the box: the question the tolerance answers is "how far is the target from
+                // where I am pointing", and the eye is the only origin that answers it consistently
+                // for near and far targets alike.
+                this.hitDistance = this.hitEntity == null
+                        ? Double.MAX_VALUE
+                        : angularDistanceTo(this.hitEntity.getEntityBoundingBox());
                 addRelative(start, entityHit.hitVec);
                 return;
             }
@@ -300,6 +385,59 @@ public class TrajectoriesEngine {
                 return;
             }
         }
+    }
+
+    /**
+     * The angle between the player's aim and the direction to a box, in degrees.
+     *
+     * <p>Computes the aim vector and the to-target vector, normalises both and takes the arc cosine of
+     * the dot product. That is exact for the pitch as well as the yaw — an error in elevation is a
+     * miss just as much as an error in bearing — and it needs no yaw wrap-around handling, which the
+     * subtraction form would have needed and got wrong at the 180th meridian.</p>
+     *
+     * <p>The origin is the eye, the same point the trajectory starts from once the 0.1 drop and the
+     * 0.16 hand offset are accounted for, so the tolerance means the same thing at two blocks and at
+     * twenty.</p>
+     */
+    private double angularDistanceTo(@NotNull AxisAlignedBB box) {
+        final EntityPlayerSP player = mc.thePlayer;
+        if (player == null) {
+            return Double.MAX_VALUE;
+        }
+
+        // The box's centre. AxisAlignedBB has no accessor for it in this version, and the four
+        // separate uses of it here make a local cheaper than a helper.
+        final double targetX = (box.minX + box.maxX) * 0.5D;
+        final double targetY = (box.minY + box.maxY) * 0.5D;
+        final double targetZ = (box.minZ + box.maxZ) * 0.5D;
+
+        final double dx = targetX - player.posX;
+        final double dy = targetY - (player.posY + player.getEyeHeight());
+        final double dz = targetZ - player.posZ;
+        final double horizontal = MathHelper.sqrt_double(dx * dx + dz * dz);
+
+        if (horizontal < 1.0E-6D && Math.abs(dy) < 1.0E-6D) {
+            return 0.0D;
+        }
+
+        // The aim unit vector, built the way every projectile in the game builds it, so this agrees
+        // with the arc the engine just simulated rather than with an approximation of it.
+        final float yawRad = player.rotationYaw / 180.0F * (float) Math.PI;
+        final float pitchRad = player.rotationPitch / 180.0F * (float) Math.PI;
+        final float cosPitch = MathHelper.cos(pitchRad);
+
+        final double aimX = -MathHelper.sin(yawRad) * cosPitch;
+        final double aimY = -MathHelper.sin(pitchRad);
+        final double aimZ = MathHelper.cos(yawRad) * cosPitch;
+
+        final double targetLength = MathHelper.sqrt_double(dx * dx + dy * dy + dz * dz);
+        if (targetLength < 1.0E-6D) {
+            return 0.0D;
+        }
+
+        final double dot = (aimX * dx + aimY * dy + aimZ * dz) / targetLength;
+        final double clamped = Math.max(-1.0D, Math.min(1.0D, dot));
+        return Math.toDegrees(Math.acos(clamped));
     }
 
     private void addRelative(net.minecraft.util.Vec3 from, @Nullable net.minecraft.util.Vec3 hit) {
