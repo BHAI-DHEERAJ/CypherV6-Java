@@ -236,7 +236,8 @@ public class KBDisplacement extends Module {
         if (!active) {
             return mode;
         }
-        return mode + " " + String.format("%.1f", Math.abs(appliedOffset)) + "\u00B0";
+        final String offset = String.format("%.1f", Math.abs(appliedOffset));
+        return mode + " " + offset + "\u00B0";
     }
 
     /**
