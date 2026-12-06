@@ -136,6 +136,8 @@ public class KBDisplacement extends Module {
     private final ButtonSetting onlyPlayers;
     private final ButtonSetting onlySprinting;
     private final SliderSetting range;
+    private final SliderSetting returnSpeed;
+    private final ButtonSetting smoothBack;
 
     /** True while this module is currently adding an offset to your aim. */
     private boolean active;
@@ -180,6 +182,10 @@ public class KBDisplacement extends Module {
                 "Displace only on a sprint hit, where the knockback is strongest."));
         this.registerSetting(range = new SliderSetting("Range", 3.0, 1.0, 6.0, 0.1,
                 "Reach used to find the opponent you are swinging at. Vanilla is 3."));
+        this.registerSetting(returnSpeed = new SliderSetting("Return speed", 60.0, 5.0, 180.0, 1.0,
+                "Degrees per tick the camera eases back once the angle is released."));
+        this.registerSetting(smoothBack = new ButtonSetting("Smooth back", true,
+                "Ease the camera home on release. Off snaps it back in one tick, which is visible."));
     }
 
     @Override
