@@ -207,6 +207,7 @@ public class ModuleManager {
         this.addModule(triggerBot = new TriggerBot());
         this.addModule(new RightSpamLB());
         this.addModule(new BedBreakerLB());
+        this.addModule(new AimAssist());
         this.addModule(new VelocityLB());
         this.addModule(new VelocityNew());
         this.addModule(new WTap());
