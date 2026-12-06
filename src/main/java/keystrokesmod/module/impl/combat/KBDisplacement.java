@@ -1,5 +1,6 @@
 package keystrokesmod.module.impl.combat;
 
+import keystrokesmod.event.player.MoveInputEvent;
 import keystrokesmod.event.player.PreMotionEvent;
 import keystrokesmod.event.player.PreUpdateEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
@@ -11,12 +12,14 @@ import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.script.classes.Vec3;
+import keystrokesmod.utility.MoveUtil;
 import keystrokesmod.utility.RotationUtils;
 import keystrokesmod.utility.Utils;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MathHelper;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import org.jetbrains.annotations.NotNull;
@@ -122,6 +125,7 @@ public class KBDisplacement extends Module {
     private final ModeSetting side;
     private final SliderSetting angle;
     private final ButtonSetting visible;
+    private final ButtonSetting moveFix;
     private final ButtonSetting hitCheck;
     private final SliderSetting tolerance;
     private final ButtonSetting lineOfSight;
@@ -137,6 +141,9 @@ public class KBDisplacement extends Module {
 
     /** The pitch being sent. Always the player's own; held only so the publish is one call. */
     private float aimPitch;
+
+    /** The camera yaw before the offset was added. The move fix needs it to know the intended heading. */
+    private float viewYaw;
 
     /** The offset currently added to the camera, so it can be subtracted back out exactly. */
     private float injectedOffset;
@@ -162,6 +169,9 @@ public class KBDisplacement extends Module {
         this.registerSetting(visible = new ButtonSetting("Visible", true,
                 "Turn the camera with the server, like GigaLB. Off keeps your screen still and still sends " +
                         "the rotation."));
+        this.registerSetting(moveFix = new ButtonSetting("Move fix", true,
+                "Silent only. Keeps WASD pointing where you are looking, since without the camera turning " +
+                        "vanilla would walk you along the sent rotation instead."));
         this.registerSetting(hitCheck = new ButtonSetting("Hit check", true,
                 "Fit the offset to the opponent's hit box so the click still lands. Turning this off sends " +
                         "the full angle and drops hits that a box this small cannot take."));
@@ -230,7 +240,7 @@ public class KBDisplacement extends Module {
 
         // The player's own aim, read before anything is written this tick. Everything below is relative to
         // it, which is what keeps the module a nudge rather than a target lock.
-        final float viewYaw = mc.thePlayer.rotationYaw;
+        viewYaw = mc.thePlayer.rotationYaw;
         final float viewPitch = mc.thePlayer.rotationPitch;
 
         final EntityLivingBase target = resolveTarget(viewYaw);
@@ -286,6 +296,57 @@ public class KBDisplacement extends Module {
         }
         event.setYaw(aimYaw);
         event.setPitch(aimPitch);
+    }
+
+    /**
+     * Remaps WASD in silent mode, where the camera and the sent rotation disagree.
+     *
+     * <p>Vanilla builds the movement vector from {@code rotationYaw}. In visible mode this module writes the
+     * camera, so the two agree and nothing is needed. In silent mode the camera stays on the player's aim
+     * while the packet carries the displaced yaw, so vanilla would walk the player along the displacement.
+     * The intended world heading is taken from the camera yaw, and the nearest of the nine input pairs that
+     * reproduces it against the sent yaw is used instead — the same construction {@code RotationHandler}
+     * uses for its own silent fix.</p>
+     */
+    @EventListener(priority = 2)
+    public void onMoveInput(@NotNull MoveInputEvent event) {
+        if (!active || visible.isToggled() || !moveFix.isToggled()) {
+            return;
+        }
+
+        final float forward = event.getForward();
+        final float strafe = event.getStrafe();
+        if (forward == 0.0F && strafe == 0.0F) {
+            return;
+        }
+
+        final double heading = MathHelper.wrapAngleTo180_double(
+                Math.toDegrees(MoveUtil.direction(viewYaw, forward, strafe)));
+
+        float closestForward = 0.0F;
+        float closestStrafe = 0.0F;
+        float closestDifference = Float.MAX_VALUE;
+
+        for (float predictedForward = -1.0F; predictedForward <= 1.0F; predictedForward += 1.0F) {
+            for (float predictedStrafe = -1.0F; predictedStrafe <= 1.0F; predictedStrafe += 1.0F) {
+                if (predictedStrafe == 0.0F && predictedForward == 0.0F) {
+                    continue;
+                }
+
+                final double predicted = MathHelper.wrapAngleTo180_double(
+                        Math.toDegrees(MoveUtil.direction(aimYaw, predictedForward, predictedStrafe)));
+                final float difference = (float) Math.abs(heading - predicted);
+
+                if (difference < closestDifference) {
+                    closestDifference = difference;
+                    closestForward = predictedForward;
+                    closestStrafe = predictedStrafe;
+                }
+            }
+        }
+
+        event.setForward(closestForward);
+        event.setStrafe(closestStrafe);
     }
 
     /**

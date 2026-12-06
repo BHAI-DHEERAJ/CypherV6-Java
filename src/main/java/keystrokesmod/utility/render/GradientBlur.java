@@ -125,10 +125,29 @@ public class GradientBlur {
         TB, LR
     }
 
+    /**
+     * Reused across frames. A full-screen readback at a GUI scale of 3 is roughly 1.6 million pixels, so
+     * allocating a fresh direct buffer every time the ClickGUI draws asked native memory for megabytes per
+     * frame. The old buffer was only collectable once the JVM noticed it, and on a client already near its
+     * memory limit the result was OutOfMemoryError raised straight out of the allocation, not out of the heap.
+     */
+    private IntBuffer pixelBuffer;
+
     private int[] getPixels(int x, int y, int width, int height) {
         int[] pixelValues;
         int size = width * height;
-        IntBuffer pixelBuffer = (IntBuffer) BufferUtils.createIntBuffer(size).clear();
+
+        if (size <= 0) {
+            return new int[0];
+        }
+
+        if (pixelBuffer == null || pixelBuffer.capacity() < size) {
+            pixelBuffer = BufferUtils.createIntBuffer(size);
+        }
+
+        // Views and rewinds the same memory rather than allocating: clear() resets position to 0 and limit
+        // to capacity, and the readback fills it from there.
+        ((IntBuffer) pixelBuffer.clear()).limit(size);
         pixelValues = new int[size];
         GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
         GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
