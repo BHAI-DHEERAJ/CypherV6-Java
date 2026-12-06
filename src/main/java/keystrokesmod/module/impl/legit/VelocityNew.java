@@ -35,8 +35,10 @@ public class VelocityNew extends Module {
     private final ButtonSetting ignoreLiquid;
     private final ButtonSetting ignoreFallDamage;
     private final ButtonSetting wallCheck;
+    private final ButtonSetting releaseOwnKeys;
 
-    private final KeyPulse movementPulse = new KeyPulse();
+    private final KeyCombo counterPulse = new KeyCombo();
+    private final CounterKeys counterKeys;
 
     private int tick;
     private int packetMotionX;
@@ -50,6 +52,8 @@ public class VelocityNew extends Module {
         super("VelocityNew", category.combat,
                 "Counter-strafes with a short normal movement-key input; no camera snap or packet edits.");
 
+        this.counterKeys = new CounterKeys(mc.gameSettings);
+
         this.registerSetting(control = new ModeSetting("Control",
                 new String[]{"Counter strafe", "Counter move"}, COUNTER_STRAFE));
         this.registerSetting(range = new SliderSetting("Enemy range", 6.0, 1.0, 16.0, 0.5, "blocks"));
@@ -62,6 +66,10 @@ public class VelocityNew extends Module {
         this.registerSetting(ignoreFallDamage = new ButtonSetting("Ignore vertical fall impulse", true));
         this.registerSetting(wallCheck = new ButtonSetting("Wall check", true,
                 "Only reacts when a nearby opponent is visible."));
+        this.registerSetting(releaseOwnKeys = new ButtonSetting("Release own keys", true,
+                "Takes over the movement key that points the wrong way instead of giving up.\n" +
+                        "Off leaves your own input alone and skips the counter whenever it would conflict," +
+                        " which is what the old behaviour did."));
     }
 
     @Override
@@ -71,13 +79,13 @@ public class VelocityNew extends Module {
 
     @Override
     public void onDisable() {
-        movementPulse.release();
+        counterPulse.release();
         clearState();
     }
 
     @EventListener
     public void onWorldChange(@NotNull WorldChangeEvent event) {
-        movementPulse.release();
+        counterPulse.release();
         clearState();
     }
 
@@ -116,7 +124,7 @@ public class VelocityNew extends Module {
     @EventListener
     public void onPreUpdate(@NotNull PreUpdateEvent event) {
         tick++;
-        movementPulse.update(tick);
+        counterPulse.update(tick);
 
         if (!pendingHit) {
             return;
@@ -132,60 +140,57 @@ public class VelocityNew extends Module {
             return;
         }
 
-        KeyBinding counterInput = chooseCounterInput();
-        if (counterInput != null && movementPulse.press(counterInput, tick, (int) inputHoldTicks.getInput())) {
+        KeyBinding[] keys = chooseCounterInput();
+        if (keys.length > 0 && counterPulse.press(tick, (int) inputHoldTicks.getInput(), keys)) {
             lastReactionNanos = now;
         }
     }
 
-    private KeyBinding chooseCounterInput() {
-        double impulseX = packetMotionX;
-        double impulseZ = packetMotionZ;
-        double magnitude = Math.hypot(impulseX, impulseZ);
+    /**
+     * The keys to hold so the movement input fights the impulse.
+     *
+     * <p>Two changes from the one-axis version this replaces. The counter direction is now resolved with
+     * {@link CounterKeys}, which can return two adjacent keys and therefore eight directions rather than
+     * four — the worst-case error drops from 45 to 22.5 degrees, and a diagonal hit is no longer the case
+     * that fails. And the collision with the player's own input is handled rather than avoided: the old
+     * code bailed out whenever the relevant axis was already pressed, which on a movement axis is most of
+     * the time and always when the pressed key was the wrong way. With {@code Release own keys} on, the
+     * keys are taken over for the hold and put back afterwards by the pulse.</p>
+     */
+    private KeyBinding[] chooseCounterInput() {
+        double magnitude = Math.hypot(packetMotionX, packetMotionZ);
         if (magnitude < MIN_HORIZONTAL_PACKET) {
-            return null;
+            return new KeyBinding[0];
         }
 
-        double yaw = Math.toRadians(RotationHandler.getMovementYaw(mc.thePlayer));
-        double forwardX = -Math.sin(yaw);
-        double forwardZ = Math.cos(yaw);
-        // Positive strafe input is left in 1.8: (cos(yaw), sin(yaw)).
-        double leftX = Math.cos(yaw);
-        double leftZ = Math.sin(yaw);
-        double counterX = -impulseX;
-        double counterZ = -impulseZ;
-        double forwardProjection = counterX * forwardX + counterZ * forwardZ;
-        double leftProjection = counterX * leftX + counterZ * leftZ;
+        if (!releaseOwnKeys.isToggled()
+                && (mc.gameSettings.keyBindLeft.isKeyDown() || mc.gameSettings.keyBindRight.isKeyDown())
+                && (mc.gameSettings.keyBindForward.isKeyDown() || mc.gameSettings.keyBindBack.isKeyDown())) {
+            // Both axes already in use: there is no key left that would not fight the player.
+            return new KeyBinding[0];
+        }
+
+        float yaw = RotationHandler.getMovementYaw(mc.thePlayer);
 
         if ((int) control.getInput() == COUNTER_STRAFE) {
-            if (Math.abs(leftProjection) < magnitude * 0.1D
-                    || isAxisInUse(mc.gameSettings.keyBindLeft, mc.gameSettings.keyBindRight)) {
-                return null;
+            // Strafe only: keep the player's forward intent and answer purely on the sideways axis.
+            double radians = Math.toRadians(yaw);
+            double leftX = Math.cos(radians);
+            double leftZ = Math.sin(radians);
+            double projection = -packetMotionX * leftX + -packetMotionZ * leftZ;
+
+            // Below a tenth of the impulse the sideways component is noise, and forcing a sideways key
+            // there would fight the axis that does matter.
+            if (Math.abs(projection) < magnitude * 0.1D) {
+                return new KeyBinding[0];
             }
-            return leftProjection > 0.0D
-                    ? mc.gameSettings.keyBindLeft
-                    : mc.gameSettings.keyBindRight;
+
+            return new KeyBinding[]{
+                    projection > 0.0D ? mc.gameSettings.keyBindLeft : mc.gameSettings.keyBindRight
+            };
         }
 
-        if (Math.abs(forwardProjection) >= Math.abs(leftProjection)) {
-            if (isAxisInUse(mc.gameSettings.keyBindForward, mc.gameSettings.keyBindBack)) {
-                return null;
-            }
-            return forwardProjection > 0.0D
-                    ? mc.gameSettings.keyBindForward
-                    : mc.gameSettings.keyBindBack;
-        }
-
-        if (isAxisInUse(mc.gameSettings.keyBindLeft, mc.gameSettings.keyBindRight)) {
-            return null;
-        }
-        return leftProjection > 0.0D
-                ? mc.gameSettings.keyBindLeft
-                : mc.gameSettings.keyBindRight;
-    }
-
-    private boolean isAxisInUse(KeyBinding positive, KeyBinding negative) {
-        return positive.isKeyDown() || negative.isKeyDown();
+        return counterKeys.solve(packetMotionX, packetMotionZ, yaw);
     }
 
     private boolean canReact() {
