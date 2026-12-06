@@ -356,10 +356,17 @@ public class KBDisplacement extends Module {
         // Armour stripped case, and the one that makes people think the module is broken: with no sprint and
         // no Knockback enchantment, the server's knockback is positional only and no rotation of yours can
         // move it. Saying so is better than silently doing nothing.
+        //
+        // The warning latches so it is said once per stretch of failed hits, and re-arms at the line below as
+        // soon as a hit does qualify. Note that this branch means the player is not sprinting *and* is not
+        // holding a Knockback weapon, so the advice is always the same — vanilla clears the sprint flag
+        // (attackTargetEntityWithCurrentItem → setSprinting(false)) at the moment a sprint hit lands, and every
+        // wall bump or incoming hit clears it too, so on a fast exchange the second and third swings really do
+        // carry positional-only knockback. Re-sprinting is the fix, and saying so is the point of the message.
         if (!knockbackApplies()) {
             if (warnNoKnockback.isToggled() && !warned) {
-                Utils.sendMessage("&e[KB Displacement] &7No knockback hit: sprint (or hold a Knockback weapon) "
-                        + "or the direction cannot be changed.");
+                Utils.sendMessage("&e[KB Displacement] &7No knockback hit: sprint or hold a Knockback "
+                        + "weapon, or your aim cannot change the direction.");
                 warned = true;
             }
             startRelease();
@@ -368,7 +375,6 @@ public class KBDisplacement extends Module {
         warned = false;
 
         airborne = !target.onGround;
-        final float allowance = airborne ? (float) AIRBORNE_FACTOR : 1.0F;
 
         // Try the requested side first; if it has no room, optionally take the other one. A displacement to the
         // wrong side is still a displacement, which is what the alternative amounts to.
@@ -727,8 +733,12 @@ public class KBDisplacement extends Module {
         final double margin = Math.atan2(halfWidth, distance) * 180.0D / Math.PI;
 
         // Slightly inside the box rather than exactly on the edge, so the fit does not sit on a boundary that
-        // integer world coordinates can push it over.
-        final float limit = (float) Math.max(1.0D, margin * 0.92D);
+        // integer world coordinates can push it over. An airborne victim has no friction holding them to their
+        // own centre line, so the margin is stretched — this is the one place AIRBORNE_FACTOR belongs, because
+        // widening the window is what actually lets a bigger offset through; scaling the request would only be
+        // clamped straight back down by the window here.
+        final double allowed = margin * (airborne ? AIRBORNE_FACTOR : 1.0D) * 0.92D;
+        final float limit = (float) Math.max(1.0D, allowed);
 
         return new float[]{-limit, limit, -90.0F, 90.0F};
     }
@@ -755,7 +765,7 @@ public class KBDisplacement extends Module {
         final double pushedAngle = Math.atan2(directionZ, directionX);
 
         final double halfWidth = target.width / 2.0D;
-        final double margin = Math.atan2(halfWidth, distance);
+        final double margin = Math.atan2(halfWidth, distance) * (airborne ? AIRBORNE_FACTOR : 1.0D);
 
         return Math.abs(MathHelper.wrapAngleTo180_double(Math.toDegrees(pushedAngle - homeAngle))) <=
                 Math.toDegrees(margin);

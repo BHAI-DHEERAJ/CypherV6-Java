@@ -79,7 +79,10 @@ public class Module {
     }
 
     public void keybind() {
-        if (this.keycode != 0) {
+        // A positive keycode, not merely a non-zero one. Keyboard.isKeyDown(-1) throws
+        // IndexOutOfBoundsException inside KeyBinding's key-code array, so an unbound key (-1) used to reach it
+        // and throw once before the catch block zeroed the code. Zero and every negative value are "no bind".
+        if (this.keycode > 0) {
             try {
                 if (!this.isToggled && (this.keycode >= 1000 ? Mouse.isButtonDown(this.keycode - 1000) : Keyboard.isKeyDown(this.keycode))) {
                     this.toggle();
@@ -248,7 +251,9 @@ public class Module {
     }
 
     public void setBind(int keybind) {
-        this.keycode = keybind;
+        // Guarded at the setter too, so a script or GUI passing -1 stores "unbound" rather than a value that
+        // only fails later, once per tick, inside keybind().
+        this.keycode = Math.max(0, keybind);
     }
 
     public enum category {
