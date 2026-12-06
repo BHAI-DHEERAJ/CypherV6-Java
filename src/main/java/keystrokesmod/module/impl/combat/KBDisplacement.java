@@ -20,6 +20,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.potion.Potion;
+import net.minecraft.util.MovementInput;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
@@ -127,6 +128,13 @@ public class KBDisplacement extends Module {
 
     /** Half a degree: fine enough that the fitted offset hugs the window instead of sitting inside it. */
     private static final float FIT_STEP = 0.5F;
+
+    /**
+     * The moveForward value vanilla requires before it will sustain a sprint. Taken from
+     * {@code EntityPlayerSP.onLivingUpdate}, which uses a flat {@code 0.8F} rather than the health-dependent
+     * pair the mob AI uses.
+     */
+    private static final float SPRINT_MOVE_THRESHOLD = 0.8F;
 
     /** How far off your aim an opponent may sit and still be the one you are swinging at. */
     private static final float CONE = 16.0F;
@@ -396,19 +404,31 @@ public class KBDisplacement extends Module {
 
         final EntityPlayer self = mc.thePlayer;
 
-        // Creative flight and blindness both suppress sprint outright.
-        if (self.capabilities.isFlying || self.isPotionActive(Potion.blindness)) {
+        // Blindness suppresses sprint outright. Note there is deliberately no flight check: vanilla's own test
+        // is `allowFlying`, which creative mode sets, and this module only ever needs to agree with vanilla
+        // about whether the upcoming swing carries sprint knockback.
+        if (self.isPotionActive(Potion.blindness)) {
             return false;
         }
 
-        final boolean hurt = self.getHealth() <= 6.0F;
-        final float threshold = hurt ? 0.8F : 0.3F;
-
-        // Vanilla will not keep sprinting into a wall or backwards.
-        if (self.isCollidedHorizontally || mc.thePlayer.movementInput.moveForward < threshold) {
+        // Enough food to be allowed to sprint at all.
+        if (!(self.getFoodStats().getFoodLevel() > 6.0F || self.capabilities.allowFlying)) {
             return false;
         }
 
+        final MovementInput input = self.movementInput;
+        if (input == null) {
+            return false;
+        }
+
+        // Vanilla's own gate. EntityPlayerSP.onLivingUpdate uses a flat `float f = 0.8F` against moveForward —
+        // it is not the health-dependent 0.3/0.8 pair that lives in EntityLivingBase's AI path, and getting
+        // that wrong here would read a walking player as sprinting.
+        if (input.moveForward < SPRINT_MOVE_THRESHOLD || self.isCollidedHorizontally) {
+            return false;
+        }
+
+        // keyBindSprint covers both the toggle and the plain Ctrl hold, because the toggle rebinds this field.
         return mc.gameSettings.keyBindSprint.isKeyDown();
     }
 
