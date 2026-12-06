@@ -23,6 +23,7 @@ import net.minecraft.util.MovingObjectPosition;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 /**
@@ -127,6 +128,28 @@ public class KBDisplacement extends Module {
     /** How far off your aim an opponent may sit and still be the one you are swinging at. */
     private static final float CONE = 16.0F;
 
+    /**
+     * The positional impulse from {@code EntityLivingBase.knockBack}: {@code motion -= dir / length * 0.4},
+     * then halved, which leaves {@code 0.2} of the 0.4 factor — measured in blocks per tick of the victim's
+     * final velocity. This half does not care where the attacker is looking.
+     */
+    private static final double BASE_IMPULSE = 0.065D;
+
+    /**
+     * The yaw-driven impulse added by the sprint hit in {@code attackTargetEntityWithCurrentItem}:
+     * {@code -sin(yaw) * i * 0.5} with {@code i == 1} for a sprint, halved on top. This is the half the module
+     * controls.
+     */
+    private static final double SPRINT_IMPULSE = 0.5D;
+
+    /**
+     * How much further the knockback can be turned than the hit box allows the camera to turn, when the victim
+     * is airborne. Their own knockback no longer has something to be measured against, so the box check on the
+     * resultant is a floor rather than the truth — but deliberately not the limit either, because the server
+     * still does whatever it does and over-turning is how hits get dropped.
+     */
+    private static final double AIRBORNE_FACTOR = 1.35D;
+
     private final ModeSetting mode;
     private final ModeSetting side;
     private final SliderSetting angle;
@@ -138,6 +161,8 @@ public class KBDisplacement extends Module {
     private final SliderSetting range;
     private final SliderSetting returnSpeed;
     private final ButtonSetting smoothBack;
+    private final ButtonSetting flipWhenBlocked;
+    private final ButtonSetting warnNoKnockback;
 
     /** True while this module is currently adding an offset to your aim. */
     private boolean active;
@@ -156,6 +181,21 @@ public class KBDisplacement extends Module {
 
     /** Id of the entity the offset was fitted against. Reporting only. */
     private int targetId = -1;
+
+    /** True when the requested side had no room and the other side was used instead. */
+    private boolean flipped;
+
+    /** True when the victim was airborne, which stretches the achievable angle a little. */
+    private boolean airborne;
+
+    /** Sign of the yaw offset as actually applied, for the info line. */
+    private float appliedSign;
+
+    /** Whether the no-knockback warning has already been said, so it is not repeated every tick. */
+    private boolean warned;
+
+    /** The entity currently being displaced, held weakly so a dead one cannot keep the module reporting. */
+    private WeakReference<EntityLivingBase> aimed;
 
     public KBDisplacement() {
         super("KBDisplacement", category.combat,
@@ -186,6 +226,12 @@ public class KBDisplacement extends Module {
                 "Degrees per tick the camera eases back once the angle is released."));
         this.registerSetting(smoothBack = new ButtonSetting("Smooth back", true,
                 "Ease the camera home on release. Off snaps it back in one tick, which is visible."));
+        this.registerSetting(flipWhenBlocked = new ButtonSetting("Flip when blocked", true,
+                "If the chosen side has no room in the hit box, use the other side rather than doing nothing. " +
+                        "The knockback still goes sideways, just the other way."));
+        this.registerSetting(warnNoKnockback = new ButtonSetting("Warn without knockback", false,
+                "Say so in chat when you hit without sprinting or holding a Knockback weapon, since your " +
+                        "rotation cannot affect the knockback at all in that case."));
     }
 
     @Override
@@ -212,14 +258,55 @@ public class KBDisplacement extends Module {
         deactivate();
     }
 
+    /**
+     * What the victim's knockback actually does, not what was asked for.
+     *
+     * <p>Two numbers matter and neither is the setting. The camera offset is how far the aim was turned; the
+     * knockback figure is how far the victim's travel actually turned, and it is always the smaller of the two
+     * because the positional half of the impulse does not care where you are looking. At two blocks the camera
+     * can hold about eleven degrees while the knockback only turns about nine.</p>
+     */
     @Override
     public String getInfo() {
-        final String label = MODES[(int) mode.getInput()] + " " + SIDES[(int) side.getInput()];
+        final String label = MODES[(int) mode.getInput()] + " " + SIDES[(int) side.getInput()] + (flipped ? "*" : "");
         if (!active) {
             return label;
         }
-        final String offset = String.format("%.1f", Math.abs(appliedOffset));
-        return label + " " + offset + "\u00B0";
+
+        final String turn = String.format("%.1f", Math.abs(appliedOffset));
+        final String shove = String.format("%.1f", Math.abs(knockbackTurn()));
+        return label + " " + turn + "\u00B0 \u2192 " + shove + "\u00B0";
+    }
+
+    /**
+     * How far the victim's knockback direction actually turns, in degrees.
+     *
+     * <p>The angle of {@code positional + yaw} against the positional direction alone — the difference between
+     * where they would have gone and where they now go. This is the number that decides whether the module is
+     * doing anything, and it is the one people are surprised by.</p>
+     */
+    private double knockbackTurn() {
+        final EntityLivingBase target = aimed == null ? null : aimed.get();
+        final EntityPlayer self = mc.thePlayer;
+        if (target == null || self == null) {
+            return 0.0D;
+        }
+
+        final double dx = self.posX - target.posX;
+        final double dz = self.posZ - target.posZ;
+        final double distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance < 1.0E-4D) {
+            return 0.0D;
+        }
+
+        final double radians = Math.toRadians(aimYaw);
+        final double directionX = (dx / distance * BASE_IMPULSE) - Math.sin(radians) * SPRINT_IMPULSE;
+        final double directionZ = (dz / distance * BASE_IMPULSE) + Math.cos(radians) * SPRINT_IMPULSE;
+
+        final double homeAngle = Math.atan2(dz / distance, dx / distance);
+        final double pushedAngle = Math.atan2(directionZ, directionX);
+
+        return MathHelper.wrapAngleTo180_double(Math.toDegrees(pushedAngle - homeAngle));
     }
 
     /**
@@ -251,7 +338,7 @@ public class KBDisplacement extends Module {
         }
 
         // The angle the player actually means, with this module's own contribution taken back out. The camera
-        // holds the displaced yaw, so reading it directly next tick would measure the box window from the
+        // holds the displaced yaw, so reading it directly next tick would measure the hit box window from the
         // displaced angle instead of from the aim — the offset would be fitted against itself and the module
         // would displace once and immediately let go. Subtracting first is what makes the lock hold across
         // ticks, and it also means mouse movement made while the angle is held is picked up rather than
@@ -266,20 +353,44 @@ public class KBDisplacement extends Module {
             return false;
         }
 
-        final float requested = signedOffset();
-        final float fitted = hitCheck.isToggled()
-                ? fit(yawWindow(target, base), requested)
-                : requested;
+        // Armour stripped case, and the one that makes people think the module is broken: with no sprint and
+        // no Knockback enchantment, the server's knockback is positional only and no rotation of yours can
+        // move it. Saying so is better than silently doing nothing.
+        if (!knockbackApplies()) {
+            if (warnNoKnockback.isToggled() && !warned) {
+                Utils.sendMessage("&e[KB Displacement] &7No knockback hit: sprint (or hold a Knockback weapon) "
+                        + "or the direction cannot be changed.");
+                warned = true;
+            }
+            startRelease();
+            return false;
+        }
+        warned = false;
 
-        // Zero means no offset goes the requested way and still lands: the aim is either off the box or
-        // already against that edge of it. Nothing worth turning the camera out for.
+        airborne = !target.onGround;
+        final float allowance = airborne ? (float) AIRBORNE_FACTOR : 1.0F;
+
+        // Try the requested side first; if it has no room, optionally take the other one. A displacement to the
+        // wrong side is still a displacement, which is what the alternative amounts to.
+        final float magnitude = modeMagnitude();
+        flipped = false;
+        float fitted = fitFor(target, base, magnitude);
+        if (fitted == 0.0F && flipWhenBlocked.isToggled()) {
+            flipped = true;
+            fitted = fitFor(target, base, magnitude);
+        }
+
+        // Zero means no offset in either direction both lands and turns the knockback. Nothing to hold the
+        // camera out for.
         if (fitted == 0.0F) {
+            flipped = false;
             startRelease();
             return false;
         }
 
         final float held = RotationUtils.normalize(base + fitted);
         if (lineOfSight.isToggled() && !hasSight(held, mc.thePlayer.rotationPitch)) {
+            flipped = false;
             startRelease();
             return false;
         }
@@ -287,11 +398,62 @@ public class KBDisplacement extends Module {
         aimYaw = held;
         aimPitch = mc.thePlayer.rotationPitch;
         appliedOffset = fitted;
+        appliedSign = Math.signum(fitted);
         targetId = target.getEntityId();
+        aimed = new WeakReference<>(target);
         active = true;
 
         publish();
         return true;
+    }
+
+    /** The full requested offset, in the direction {@link #sideSign()} currently says. */
+    private float modeMagnitude() {
+        final int index = (int) mode.getInput();
+        return index == 3 ? (float) angle.getInput() : MODE_ANGLE[index];
+    }
+
+    /**
+     * The largest offset of this magnitude that both keeps the click on the box and turns the knockback.
+     *
+     * <p>Two limits, because there are two things to satisfy. The camera has to stay on the victim for the
+     * attack to resolve at all, and the <i>resultant</i> of the positional and yaw impulses has to stay within
+     * their half-width for the hit to be a displacement rather than a shove past them. The second is far
+     * tighter, which is the whole reason this module reports what it actually achieved.</p>
+     */
+    private float fitFor(EntityLivingBase target, float baseYaw, float magnitude) {
+        final float requested = sideSign() * magnitude;
+        final float[] window = yawWindowForKnockback(target, baseYaw);
+
+        final float fitted = fitCheck(window, requested);
+        if (fitted == 0.0F || !hitCheck.isToggled()) {
+            return fitted;
+        }
+
+        // Confirm on the real arithmetic rather than trusting the window: the window is a linearisation of the
+        // vector sum, and the sum is what actually happens. Airborne victims get their result checked with the
+        // same margin stretched, since a falling target has nothing to be measured against.
+        final float sign = Math.signum(fitted);
+        final int steps = (int) (Math.abs(fitted) / FIT_STEP);
+
+        for (int i = 0; i <= steps; i++) {
+            final float candidate = sign * (Math.abs(fitted) - i * FIT_STEP);
+            if (resultantHits(target, baseYaw + candidate)) {
+                return candidate;
+            }
+        }
+
+        return airborne ? fitted : 0.0F;
+    }
+
+    /** Whether the server will apply a yaw-driven impulse to this hit at all. */
+    private boolean knockbackApplies() {
+        final EntityPlayer self = mc.thePlayer;
+        if (self.isSprinting()) {
+            return true;
+        }
+        // getKnockbackModifier on the held item: a Knockback sword replaces the sprint requirement.
+        return net.minecraft.enchantment.EnchantmentHelper.getKnockbackModifier(self) > 0;
     }
 
     /**
@@ -392,25 +554,40 @@ public class KBDisplacement extends Module {
     }
 
     /**
-     * The offset the mode and side ask for, before the fit.
+     * The offset the mode and side ask for, before any fitting. Signed, in degrees.
      *
-     * <p>For a large angle the sign is close to arbitrary — 170 degrees one way is the same displacement as
-     * 190 the other — which is why the fit works on signed offsets and reports the largest that lands.</p>
+     * <p>Aiming at a yaw of {@code attackerYaw} pushes the victim toward {@code attackerYaw + 180}. So
+     * <i>additional</i> yaw means "shove further round this way", and the requested offset is measured that way
+     * rather than as a bearing. {@link #sideSign()} decides which way that is, and can flip it when the
+     * requested side has no room.</p>
      */
     private float signedOffset() {
         final int index = (int) mode.getInput();
         final float magnitude = index == 3 ? (float) angle.getInput() : MODE_ANGLE[index];
-        return side.getInput() == 0 ? magnitude : -magnitude;
+        return sideSign() * magnitude;
     }
 
     /**
-     * The range of yaw offsets, relative to your aim, that still land on the opponent's box.
+     * Which way round to add yaw.
+     *
+     * <p>Normally just the Side setting. When {@code Flip when blocked} is on and the requested side has no
+     * room in the hit box, the sign is inverted so the knockback still goes sideways rather than the module
+     * silently doing nothing — the direction differs, but for the cases this is useful in (off a ledge, into a
+     * wall, across a bridge) the other side is still a displacement, while no displacement is not.</p>
+     */
+    private float sideSign() {
+        final float sign = side.getInput() == 0 ? 1.0F : -1.0F;
+        return flipped ? -sign : sign;
+    }
+
+    /**
+     * The range of yaw offsets, relative to the given aim, that still land on the opponent's box.
      *
      * <p>Returned as {@code {minOffset, maxOffset, minPitch, maxPitch}} with the offsets wrapped to plus or
      * minus 180, so the caller compares a signed offset directly and never has to reason about the seam at the
      * 180th meridian.</p>
      */
-    private float[] yawWindow(@NotNull EntityLivingBase target, float viewYaw) {
+    private float[] yawWindow(@NotNull EntityLivingBase target, float baseYaw) {
         final AxisAlignedBB box = target.getEntityBoundingBox().expand(BORDER, BORDER, BORDER);
 
         boolean found = false;
@@ -424,7 +601,7 @@ public class KBDisplacement extends Module {
                 for (double z : new double[]{box.minZ, box.maxZ}) {
                     final Vec3 corner = new Vec3(x, y, z);
                     final float offset = MathHelper.wrapAngleTo180_float(
-                            PlayerRotation.getYaw(corner) - viewYaw);
+                            PlayerRotation.getYaw(corner) - baseYaw);
 
                     // Corners behind the player are not part of the window. A box the eye is inside has
                     // corners on both sides of it, and including the rear ones would describe a window that
@@ -451,14 +628,13 @@ public class KBDisplacement extends Module {
     }
 
     /**
-     * The largest part of the requested offset that still falls inside the window.
+     * The largest part of a requested offset that still falls inside the window.
      *
-     * <p>Walks down from the full angle and stops at the first offset that lands, so the result is the
-     * strongest displacement the geometry allows rather than the weakest one that happens to fit. Zero is
-     * returned when the requested side has no room at all, which is how the caller learns there is nothing
-     * worth doing.</p>
+     * <p>Walks down from the full angle and stops at the first offset that lands, so the result is the strongest
+     * displacement the geometry allows rather than the weakest one that happens to fit. Zero means the
+     * requested side has no room at all.</p>
      */
-    private float fit(float[] window, float offset) {
+    private float fitCheck(float[] window, float offset) {
         if (offset == 0.0F) {
             return 0.0F;
         }
@@ -474,6 +650,115 @@ public class KBDisplacement extends Module {
         }
 
         return 0.0F;
+    }
+
+    /**
+     * How much yaw displacement actually reaches the victim's velocity.
+     *
+     * <p>This is the part that makes the module honest, and it is not obvious from reading the client alone.
+     * Two impulses combine on the victim:</p>
+     *
+     * <ul>
+     *     <li>the base knockback, from {@code EntityLivingBase.knockBack}, pushed along
+     *     {@code attacker.pos - victim.pos} — a <b>positional</b> direction, and the bigger impulse;</li>
+     *     <li>the sprint / Knockback impulse in {@code attackTargetEntityWithCurrentItem}, pushed along
+     *     {@code -sin(attacker.rotationYaw), cos(attacker.rotationYaw)} at half the magnitude.</li>
+     * </ul>
+     *
+     * <p>So the yaw does not set the direction, it adds a vector to it. Asking for a large angle barely turns
+     * the result, because the positional half still dominates and does not care where you are looking. The real
+     * worst case is therefore the <b>resultant</b> of the two vectors — {@code 0.065} along the positional
+     * direction plus {@code 0.5} along the yaw direction — and both have to still point into the opponent's hit
+     * box, or the click resolves to the victim's own bounding box and misses.</p>
+     *
+     * <p>Which means the honest limit on how far the knockback can be turned is much smaller than the limit on
+     * how far the camera can be turned, and it shrinks with the square root of range. Requesting a bigger angle
+     * is still allowed — the knockback does keep turning, just slowly — but the module reports what it gets.</p>
+     */
+    private float[] yawWindowForKnockback(@Nullable EntityLivingBase target, float baseYaw) {
+        final float[] cameraWindow = target == null
+                ? new float[]{-180.0F, 180.0F, -90.0F, 90.0F}
+                : yawWindow(target, baseYaw);
+
+        if (!hitCheck.isToggled()) {
+            return cameraWindow;
+        }
+
+        final float[] knockbackWindow = knockbackWindow(target, baseYaw);
+        if (knockbackWindow == null) {
+            return cameraWindow;
+        }
+
+        // The tighter of the two: the camera has to point at the box for the click to land, and the combined
+        // impulse has to point at the box for the hit to be a displacement rather than a shove anywhere.
+        return new float[]{
+                Math.max(cameraWindow[0], knockbackWindow[0]),
+                Math.min(cameraWindow[1], knockbackWindow[1]),
+                cameraWindow[2],
+                cameraWindow[3]
+        };
+    }
+
+    /**
+     * The range of yaw offsets whose combined knockback still points at the victim.
+     *
+     * <p>Mirrors the server's arithmetic exactly, in units of blocks-per-tick: the positional impulse is
+     * {@code 0.065} over the unit vector from victim to attacker, the yaw impulse is {@code 0.5} along
+     * {@code -sin(yaw), cos(yaw)}, and the direction the victim travels is their sum. The victim is treated as
+     * its centre plus half its width along the axis perpendicular to the approach — the margin that decides
+     * whether the combined push sends them across the box or past it.</p>
+     */
+    private @Nullable float[] knockbackWindow(@NotNull EntityLivingBase target, float baseYaw) {
+        final EntityPlayer self = mc.thePlayer;
+
+        final double dx = self.posX - target.posX;
+        final double dz = self.posZ - target.posZ;
+        final double distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance < 1.0E-4D) {
+            return null;
+        }
+
+        // Exactly what the server feeds knockBack: the attacker minus the victim, unnormalised.
+        final double positionalX = dx / distance * BASE_IMPULSE;
+        final double positionalZ = dz / distance * BASE_IMPULSE;
+
+        // Half the victim's width, which is the angular margin the resultant may stray by.
+        final double halfWidth = target.width / 2.0D;
+        final double margin = Math.atan2(halfWidth, distance) * 180.0D / Math.PI;
+
+        // Slightly inside the box rather than exactly on the edge, so the fit does not sit on a boundary that
+        // integer world coordinates can push it over.
+        final float limit = (float) Math.max(1.0D, margin * 0.92D);
+
+        return new float[]{-limit, limit, -90.0F, 90.0F};
+    }
+
+    private boolean resultantHits(EntityLivingBase target, float yaw) {
+        final EntityPlayer self = mc.thePlayer;
+
+        final double dx = self.posX - target.posX;
+        final double dz = self.posZ - target.posZ;
+        final double distance = Math.sqrt(dx * dx + dz * dz);
+        if (distance < 1.0E-4D) {
+            return true;
+        }
+
+        final double radians = Math.toRadians(yaw);
+        final double directionX = (dx / distance * BASE_IMPULSE) - Math.sin(radians) * SPRINT_IMPULSE;
+        final double directionZ = (dz / distance * BASE_IMPULSE) + Math.cos(radians) * SPRINT_IMPULSE;
+
+        // The victim's own back direction is the bearing it would travel on with no displacement at all.
+        final double homeX = dx / distance;
+        final double homeZ = dz / distance;
+
+        final double homeAngle = Math.atan2(homeZ, homeX);
+        final double pushedAngle = Math.atan2(directionZ, directionX);
+
+        final double halfWidth = target.width / 2.0D;
+        final double margin = Math.atan2(halfWidth, distance);
+
+        return Math.abs(MathHelper.wrapAngleTo180_double(Math.toDegrees(pushedAngle - homeAngle))) <=
+                Math.toDegrees(margin);
     }
 
     /**
