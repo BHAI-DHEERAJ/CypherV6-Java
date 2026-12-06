@@ -186,21 +186,19 @@ public class AimAssist extends Module {
         if (target == null || !isStillValid(target)) {
             target = pickTarget();
             aiming = false;
+            confirmed = false;
         }
 
         if (target == null) {
-            clear();
             return;
         }
 
-        // Confirmed already and told to stop pushing: leave the aim where it is, which is the whole point
-        // of the accuracy setting. The rotation is still re-posted every tick because the handler clears
-        // it when nothing claims it.
+        // Seed the aim from where the player is looking, once per engagement. Starting from the player's
+        // own view rather than from the target is what keeps the first tick from snapping.
         if (!aiming) {
             aimYaw = mc.thePlayer.rotationYaw;
             aimPitch = mc.thePlayer.rotationPitch;
             aiming = true;
-            confirmed = false;
         }
     }
 
@@ -211,14 +209,23 @@ public class AimAssist extends Module {
      * this is where the handler collects it — but the verification below re-picks the crosshair from the
      * angles that are about to be sent, which is the same test the renderer will run a moment later.</p>
      */
-    @EventListener
+    /**
+     * Higher priority than the handler, which is 0. The dispatcher sorts descending, so this runs
+     * <i>before</i> {@code RotationHandler.onPreUpdate} reads the event; at the default it would run
+     * after, and every angle set here would be discarded and replaced by whatever the handler had
+     * collected from nobody. That was the reason the module appeared to do nothing at all.
+     */
+    @EventListener(priority = 5)
     public void onRotation(@NotNull RotationEvent event) {
         if (target == null || !Utils.nullCheck()) {
             return;
         }
 
         if (!isStillValid(target)) {
-            clear();
+            // Drop the reference only: clearing would mutate state the caller is midway through using.
+            target = null;
+            aiming = false;
+            confirmed = false;
             return;
         }
 
@@ -231,8 +238,11 @@ public class AimAssist extends Module {
         target.setEntityBoundingBox(realBox);
 
         if (point == null) {
-            // Not one point on that box can be reached: nothing honest to aim at.
-            clear();
+            // Not one point on that box can be reached: nothing honest to aim at. Drop the reference
+            // and let the next tick pick again rather than clearing state from inside a callback.
+            target = null;
+            aiming = false;
+            confirmed = false;
             return;
         }
 
@@ -494,6 +504,8 @@ public class AimAssist extends Module {
      * another entity comes first it is that entity. Either is a no.</p>
      */
     private boolean crosshairOnTarget(float yaw, float pitch) {
+        // Read once into a local. The dispatcher removes a handler by object identity while it is
+        // iterating, so mutating the field this method is called from a callback of is not safe.
         final EntityLivingBase entity = target;
         if (entity == null) {
             return false;

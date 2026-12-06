@@ -9,4 +9,5 @@ public interface MinecraftAccessor {
 
     @Accessor("leftClickCounter")
     void setLeftClickCounter(int leftClickCounter);
+
 }

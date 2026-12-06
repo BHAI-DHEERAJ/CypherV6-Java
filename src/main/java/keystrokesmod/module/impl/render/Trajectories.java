@@ -11,11 +11,16 @@ import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.script.classes.Vec3;
 import keystrokesmod.utility.Theme;
+import keystrokesmod.utility.PacketUtils;
 import keystrokesmod.utility.Utils;
 import keystrokesmod.utility.movement.TrajectoriesEngine;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.settings.KeyBinding;
+
+import net.minecraft.entity.Entity;
+import net.minecraft.network.play.client.C07PacketPlayerDigging;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.BlockPos;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.MovingObjectPosition;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.opengl.GL11;
@@ -50,11 +55,14 @@ public class Trajectories extends Module {
     private final ButtonSetting autoRelease;
     private final SliderSetting releaseTolerance;
 
-    /** True while the use key has been cleared, so it can be put back on the next tick. */
-    private boolean releasedUseKey;
+    /** Tick of the last release, so one shot cannot be released twice by a stale arc. */
+    private int lastReleaseTick;
 
-    /** The use key's state before it was cleared, restored verbatim rather than assumed to be held. */
-    private boolean useKeyWasDown;
+    /** The last entity that was released at. */
+    private Entity lastReleasedAt;
+
+    /** Counts ticks, so a single draw can only be released once. */
+    private int tick;
 
     public Trajectories() {
         super("Trajectories", category.render,
@@ -86,40 +94,65 @@ public class Trajectories extends Module {
     /**
      * The auto-release check, once per tick.
      *
-     * <p>Runs on {@link PreTickEvent}, which is posted at the head of {@code Minecraft.runTick} — before
-     * the crosshair is resolved and before the tick's key state is read for the release check. That
-     * ordering is what makes the key clearing work: vanilla's own
-     * {@code if (!keyBindUseItem.isKeyDown()) playerController.onStoppedUsingItem(...)} is later in the
-     * same tick, so it sees the cleared key and performs the release through the path every player
-     * uses. Nothing is faked.</p>
+     * <h3>Why the release is a packet and not a key</h3>
      *
-     * <p>The arc is refreshed here rather than reused from the render pass, which ran at the end of
-     * the previous frame with a different partial tick. The angle this decides on has to be the angle
-     * the projectile will leave along, and that is the one the upcoming movement packet carries.</p>
+     * <p>The first version of this cleared {@code keyBindUseItem} for a tick and let vanilla's own
+     * {@code if (!keyBindUseItem.isKeyDown()) onStoppedUsingItem(...)} do the work. It cannot work. That
+     * check is at the very end of {@code Minecraft.runTick}, after this event has already run, and
+     * between the two sits the batch of mouse and keyboard callbacks that put every key back to the state
+     * of the physical button — starting with
+     * {@code KeyBinding.setKeyBindState(i - 100, Mouse.getEventButtonState())} for the right mouse
+     * button itself. A key cleared early in the tick is restored by the very event that was meant to be
+     * releasing it. Nothing this module could write to a key binding survives to that line.</p>
+     *
+     * <p>So the release is written the way a release is written on the wire: the {@code C07PacketPlayerDigging}
+     * with {@code RELEASE_USE_ITEM} that {@code onStoppedUsingItem} sends, followed by the client-side
+     * {@code stopUsingItem()}. That pair <i>is</i> what a release is, so there is still nothing invented
+     * here — only the packet that vanilla's own release path would have produced, sent from a tick that
+     * decided the shot was on.</p>
      */
     @EventListener
     public void onPreTick(@NotNull PreTickEvent event) {
-        if (releasedUseKey) {
-            // Put back exactly what was there, not `true`. If the player let go of the button during
-            // the tick, restoring a held state would leave the key stuck down and the next click would
-            // be swallowed.
-            KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), useKeyWasDown);
-            releasedUseKey = false;
-        }
+        tick++;
 
         if (!autoRelease.isToggled() || !Utils.nullCheck() || mc.currentScreen != null) {
             return;
         }
 
-        // Captured before anything can clear it. On a tick with no release this is simply the
-        // player's live state and is never used.
-        useKeyWasDown = mc.gameSettings.keyBindUseItem.isKeyDown();
+        if (!mc.thePlayer.isUsingItem()) {
+            return;
+        }
+
+        if (lastReleaseTick == tick) {
+            return;
+        }
 
         engine.requestUpdate(1.0F);
 
-        if (engine.tryRelease(releaseTolerance.getInput())) {
-            releasedUseKey = true;
+        if (!engine.isReleaseReady(releaseTolerance.getInput())) {
+            return;
         }
+
+        release();
+    }
+
+    /**
+     * Performs the release.
+     *
+     * <p>Both halves, in the order {@code PlayerControllerMP.onStoppedUsingItem} does them: sync the
+     * held slot so the server knows which item is being released, send the release, then clear the
+     * client's use state. Skipping the sync is how a release lands on the wrong item after a silent slot
+     * switch; skipping {@code stopUsingItem} leaves the client drawing a bow it has already fired and the
+     * next shot never charges.</p>
+     */
+    private void release() {
+        lastReleaseTick = tick;
+        lastReleasedAt = engine.getHitEntity();
+
+        mc.playerController.syncCurrentPlayItem();
+        PacketUtils.sendPacketNoEvent(new C07PacketPlayerDigging(
+                C07PacketPlayerDigging.Action.RELEASE_USE_ITEM, BlockPos.ORIGIN, EnumFacing.DOWN));
+        mc.thePlayer.stopUsingItem();
     }
 
     @EventListener

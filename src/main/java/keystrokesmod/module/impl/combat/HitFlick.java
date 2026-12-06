@@ -5,6 +5,7 @@ import keystrokesmod.event.client.PreTickEvent;
 import keystrokesmod.eventbus.annotations.EventListener;
 import keystrokesmod.module.Module;
 import keystrokesmod.module.ModuleManager;
+import keystrokesmod.module.impl.other.RotationHandler;
 import keystrokesmod.module.impl.world.AntiBot;
 import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
@@ -131,6 +132,16 @@ public class HitFlick extends Module {
     /** True between the attack and the start of the next tick, while the camera is actually turned. */
     private boolean turned;
 
+    /**
+     * True when the flick angle was handed to the rotation handler instead of written to the camera.
+     *
+     * <p>The handler throws its collected rotation away at the head of every tick and re-collects it, so
+     * a silent flick only exists for the tick that asked for it. This flag is what skips the camera
+     * restore in that case — there is nothing on the camera to restore, and subtracting an offset that
+     * was never added would turn the player the wrong way.</p>
+     */
+    private boolean silent;
+
     /** What was added to the yaw, so the restore removes exactly that and nothing the player did. */
     private float appliedOffset;
 
@@ -159,6 +170,7 @@ public class HitFlick extends Module {
                 "Allow a flick when there is no line of sight to the victim.\n" +
                         "The server halves the allowed distance to 3 blocks when it cannot see them."));
         this.registerSetting(range = new SliderSetting("Range", 3.0D, 1.0D, 6.0D, 0.1D, "m"));
+
     }
 
     @Override
@@ -339,6 +351,7 @@ public class HitFlick extends Module {
      */
     public static void onAttack(@NotNull Entity target) {
         final HitFlick flick = ModuleManager.hitFlick;
+
         if (flick == null || !flick.isEnabled()) {
             return;
         }
@@ -372,6 +385,7 @@ public class HitFlick extends Module {
         if (visible.isToggled()) {
             appliedOffset = wrap(yaw - self.rotationYaw);
             turned = true;
+            silent = false;
 
             self.rotationYaw = yaw;
             self.prevRotationYaw = yaw;
@@ -380,6 +394,14 @@ public class HitFlick extends Module {
         } else {
             appliedOffset = 0.0F;
             turned = false;
+
+            // Not moving the camera still has to move the angle the server is told about. The rotation
+            // handler is the channel for exactly that: it overrides getLook for the crosshair, and
+            // MixinEntityPlayerSP builds the movement packet inside the handler's rotation window, so
+            // the tick's C03 carries this yaw while the camera stays put. Writing nothing here at all
+            // is what made "Visible off" a no-op before.
+            silent = true;
+            RotationHandler.setRotationYaw(yaw);
         }
 
         // Sent regardless: even with the view left alone, the server has to have this angle before it
@@ -406,6 +428,13 @@ public class HitFlick extends Module {
 
     /** Removes the offset once. Safe to call when nothing is applied. */
     private void release() {
+        if (silent) {
+            silent = false;
+            appliedOffset = 0.0F;
+            turned = false;
+            return;
+        }
+
         if (!turned) {
             appliedOffset = 0.0F;
             return;

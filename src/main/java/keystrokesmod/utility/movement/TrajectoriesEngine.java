@@ -125,57 +125,36 @@ public class TrajectoriesEngine {
     private double waterDrag;
 
     /**
-     * Decides whether the shot should be let go this tick, and lets it go.
+     * Whether the shot is inside the tolerance and ready to be let go.
      *
-     * <p>The aim this uses is the player's real one, not an idealised angle. The projectile leaves
-     * along exactly the yaw and pitch the player is looking along, so the only meaningful question is
-     * whether <i>that</i> arc connects.</p>
-     *
-     * <p>A bow is released by releasing the key. That is not a shortcut: {@code Minecraft.runTick}
-     * checks {@code keyBindUseItem.isKeyDown()} and calls {@code onStoppedUsingItem} itself when it is
-     * false, so clearing the key puts the release in the same place in the tick that a human release
-     * occupies — one path, already tested by every player who has ever let go of a bow, rather than a
-     * fabricated {@code C07} packet that would have to stay in sync with the client's own use state.
-     * The key is cleared for exactly one tick and the player's held state is put back afterwards, so a
-     * held mouse button does not read as released to anything else.</p>
-     *
-     * <p>A throwable has no key to release — it is a single right click — so the only lever is the
-     * click itself, which is already the player's. Those are reported as releasable and left to the
-     * caller, which is the honest split: the module can perfect the timing of a bow, and can only tell
-     * the truth about a snowball.</p>
+     * <p>Pure: it decides, it does not act. Firing is the caller's job, because a release that touches
+     * packets has no business inside the simulation that decides whether the shot is good.</p>
      *
      * <h3>What counts as a hit</h3>
      *
-     * <p>The arc has to have landed on an entity, and the angular distance from that entity's centre
-     * to the arc has to be inside the tolerance. The first test rules out terrain, which is what stops
-     * the setting from firing an arrow into a wall the moment the drop is right. The second is what
+     * <p>The arc has to have landed on an entity, and the angular distance from that entity's centre to
+     * the arc has to be inside the tolerance. The first test rules out terrain, which is what stops the
+     * setting from firing an arrow into a wall the moment the drop looks right. The second is what
      * "aiming is perfect" means: the inflated hitbox test used for the drawn arc deliberately accepts
      * grazes, and a graze is precisely the shot worth waiting one more mouse step for.</p>
      *
-     * <p>Returns false when there is nothing to release, so a bow that is merely held — not drawn, or
-     * drawn too little to fire — is never interrupted.</p>
-     *
      * @param toleranceDegrees how far the arc may be from the target's centre and still be called perfect
-     * @return true when the shot is inside the tolerance and, for a bow, has been released
+     * @return true when there is a drawn bow inside the tolerance
      */
-    public boolean tryRelease(double toleranceDegrees) {
-        if (!applicable || !willHitEntity || hitEntity == null) {
+    public boolean isReleaseReady(double toleranceDegrees) {
+        if (!applicable || !arrow || !willHitEntity || hitEntity == null) {
             return false;
         }
 
-        if (hitDistance > toleranceDegrees) {
-            return false;
-        }
+        // A throwable is a single click and there is nothing to let go of; only a drawn bow has a
+        // release to perform.
+        return hitDistance <= toleranceDegrees;
+    }
 
-        final EntityPlayerSP player = mc.thePlayer;
-        if (player == null || !player.isUsingItem()) {
-            // Nothing is being drawn: a throwable is already aimed, and there is no key to let go of.
-            return !arrow;
-        }
-
-        net.minecraft.client.settings.KeyBinding.setKeyBindState(
-                mc.gameSettings.keyBindUseItem.getKeyCode(), false);
-        return true;
+    /** The live entity the arc lands on, or null. */
+    @Nullable
+    public Entity getHitEntity() {
+        return hitEntity;
     }
 
     /**
