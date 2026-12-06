@@ -138,12 +138,12 @@ public class WTap extends Module {
                         "Until I let go — set while you hold forward, released when you do.\n" +
                         "Never — re-arms once and leaves the flag to vanilla, which fails while an item is\n" +
                         "in use and at a food level of 6 or below."));
+        // The 7-arg overload takes an info string in place of the unit suffix, not as well as it, so
+        // the explanation goes on its own line and the slider keeps its unit.
+        this.registerSetting(new DescriptionSetting("Drop = how long the flag stays down"));
         this.registerSetting(releaseDelay = new SliderSetting("Drop for", 50, 0, 200, 10, "ms",
-                "How long the flag stays down. This is the edge: too short and STOP_SPRINTING is never" +
-                        " sent, so the re-arm is not a transition and buys nothing.",
                 () -> releaseMode.getInput() != RELEASE_NEVER));
         this.registerSetting(releaseHold = new SliderSetting("Sprint for", 120, 50, 600, 10, "ms",
-                "How long the flag stays set after the re-arm.",
                 () -> releaseMode.getInput() == RELEASE_TIMED));
         this.registerSetting(holdFlag = new ButtonSetting("Hold through use", true,
                 "Keeps the flag set even while an item is in use or the food bar is low.\n" +
