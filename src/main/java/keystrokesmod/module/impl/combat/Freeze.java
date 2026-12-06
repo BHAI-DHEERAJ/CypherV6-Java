@@ -456,8 +456,10 @@ public class Freeze extends Module {
      * entities. Queuing the work onto the main thread keeps that rule.</p>
      */
     private void requestStop(String reason) {
-        lastStopReason = reason;
-        mc.addScheduledTask(this::stop);
+        // A lambda, not a method reference: stop() is overloaded, so this::stop is ambiguous to the compiler and
+        // would fail to infer against addScheduledTask's Runnable parameter.
+        final String why = reason;
+        mc.addScheduledTask(() -> stop(why));
     }
 
     private EntityPlayer nearestPlayer() {
