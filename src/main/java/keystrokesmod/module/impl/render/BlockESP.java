@@ -15,10 +15,12 @@ import net.minecraft.init.Blocks;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.MathHelper;
+import net.minecraft.world.chunk.Chunk;
+import net.minecraft.world.chunk.storage.ExtendedBlockStorage;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.opengl.GL11;
 
-import java.awt.Color;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -75,6 +77,7 @@ public class BlockESP extends Module {
         }
     }
 
+    private final ButtonSetting renderDistance;
     private final SliderSetting range;
     private final SliderSetting scanRate;
     private final SliderSetting fillOpacity;
@@ -91,18 +94,32 @@ public class BlockESP extends Module {
     /** Positions currently drawn. A map from position to entry so the lookup is O(1) at render time. */
     private final Map<BlockPos, Entry> found = new LinkedHashMap<>();
 
-    /** Ranges still to be visited, consumed a slice per tick. */
+    /**
+     * Sub-chunk origins still to be visited, consumed a slice per tick.
+     *
+     * <p>Positions would be eight million at render distance and a sweep would take hours. Sub-chunks are
+     * 4,096 positions each and — this is the part that makes it work — an empty one is skipped in a single
+     * call. Most of the world above the surface and below the caves is empty, so the great majority of the
+     * volume costs one branch rather than 4,096 reads.</p>
+     */
     private final List<BlockPos> queue = new ArrayList<>();
 
+    /** Chunks visited in the current sweep, so a chunk is not re-walked for every sub-chunk in it. */
     private int cursor;
     private int scans;
+
+    /** The range the current queue was built from, so a changed render distance triggers a rebuild. */
+    private int builtRange = -1;
 
     public BlockESP() {
         super("BlockESP", category.render,
                 "Outlines and tracers for redstone and storage blocks, each with its own colour.");
 
         this.registerSetting(new DescriptionSetting("Render"));
-        this.registerSetting(range = new SliderSetting("Range", 32, 8, 64, 1, "blocks"));
+        this.registerSetting(renderDistance = new ButtonSetting("Render distance", true,
+                "Scans as far as the server lets you see, instead of a fixed radius."));
+        this.registerSetting(range = new SliderSetting("Range", 128, 16, 256, 8, "blocks",
+                () -> !renderDistance.isToggled()));
         this.registerSetting(outline = new ButtonSetting("Outline", true));
         this.registerSetting(fill = new ButtonSetting("Fill", true));
         this.registerSetting(throughWalls = new ButtonSetting("Through walls", true,
@@ -112,7 +129,7 @@ public class BlockESP extends Module {
         this.registerSetting(fillOpacity = new SliderSetting("Fill opacity", 15, 0, 100, 1, "%",
                 () -> fill.isToggled()));
         this.registerSetting(lineWidth = new SliderSetting("Line width", 1.5, 0.5, 4.0, 0.5));
-        this.registerSetting(tracers = new ButtonSetting("Tracers", false,
+        this.registerSetting(tracers = new ButtonSetting("Tracers", true,
                 "A line from the crosshair to each block, in that block's colour."));
 
         this.registerSetting(new DescriptionSetting("Scan"));
@@ -212,6 +229,7 @@ public class BlockESP extends Module {
         queue.clear();
         cursor = 0;
         scans = 0;
+        builtRange = -1;
     }
 
     @Override
@@ -227,28 +245,105 @@ public class BlockESP extends Module {
             return;
         }
 
-        if (queue.isEmpty() || cursor >= queue.size()) {
-            rebuild();
+        final int range = effectiveRange();
+
+        if (queue.isEmpty() || cursor >= queue.size() || range != builtRange) {
+            rebuild(range);
             return;
         }
 
         final int budget = (int) scanRate.getInput();
 
         for (int i = 0; i < budget && cursor < queue.size(); i++, cursor++) {
-            final BlockPos pos = queue.get(cursor);
+            scanSubChunk(queue.get(cursor));
+        }
 
-            if (!mc.theWorld.isBlockLoaded(pos)) {
-                continue;
+        // Whatever is still queued is stale by now; the next rebuild drops anything that moved out of
+        // range. Cheap enough to run once a sweep.
+        if (cursor >= queue.size()) {
+            prune(range);
+        }
+    }
+
+    /** The scan range: the slider, or the server's own view distance when tied to it. */
+    private int effectiveRange() {
+        if (!renderDistance.isToggled()) {
+            return (int) range.getInput();
+        }
+
+        // A chunk is 16 blocks; the player can see roughly that far in every direction. Capped at the
+        // slider's maximum so the setting does not become a promise the scanner cannot keep.
+        final int chunks = Math.max(2, mc.gameSettings.renderDistanceChunks);
+        return Math.min((int) range.getMax(), chunks * 16);
+    }
+
+    /**
+     * Walks one 16x16x16 sub-chunk, skipping it entirely when it holds nothing.
+     *
+     * <p>{@code ExtendedBlockStorage.isEmpty()} is the whole reason render-distance scanning is possible:
+     * a sub-chunk with no blocks answers in one call, and the sky and the deep underground — the vast
+     * majority of any column — are exactly that. Only a sub-chunk that holds something is walked.</p>
+     *
+     * <p>The chunk lookup is guarded on load, so a sub-chunk at the edge of render distance that has been
+     * unloaded since the queue was built costs nothing.</p>
+     */
+    private void scanSubChunk(@NotNull BlockPos origin) {
+        if (!mc.theWorld.isBlockLoaded(origin)) {
+            return;
+        }
+
+        final Chunk chunk = mc.theWorld.getChunkFromBlockCoords(origin);
+        if (chunk == null) {
+            return;
+        }
+
+        final int sectionIndex = origin.getY() >> 4;
+        final ExtendedBlockStorage[] sections = chunk.getBlockStorageArray();
+
+        if (sectionIndex < 0 || sectionIndex >= sections.length) {
+            return;
+        }
+
+        final ExtendedBlockStorage section = sections[sectionIndex];
+        if (section == null || section.isEmpty()) {
+            return;
+        }
+
+        // Only the entries that are switched on are worth testing, and only once per sweep rather than
+        // once per block.
+        final List<Entry> activeEntries = new ArrayList<>();
+        for (Entry entry : palette) {
+            if (entry.toggle.isToggled() && entry.blocks.length > 0) {
+                activeEntries.add(entry);
             }
+        }
 
-            final Block block = mc.theWorld.getBlockState(pos).getBlock();
+        if (activeEntries.isEmpty()) {
+            return;
+        }
 
-            for (Entry entry : palette) {
-                if (!entry.toggle.isToggled() || !matches(entry, block)) {
-                    continue;
+        final int baseX = origin.getX();
+        final int baseY = origin.getY();
+        final int baseZ = origin.getZ();
+
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    final Block block = section.getBlockByExtId(x, y, z);
+
+                    if (block == net.minecraft.init.Blocks.air) {
+                        continue;
+                    }
+
+                    for (Entry entry : activeEntries) {
+                        if (!matches(entry, block)) {
+                            continue;
+                        }
+
+                        found.put(new BlockPos(baseX + x, baseY + y, baseZ + z), entry);
+                        break;
+                    }
                 }
-                found.put(pos, entry);
-                break;
             }
         }
     }
@@ -265,45 +360,74 @@ public class BlockESP extends Module {
     /**
      * Refills the visit queue for the next sweep.
      *
-     * <p>The volume is walked one horizontal <i>layer</i> at a time rather than as a box, because the
-     * thing being looked for is almost always at eye level or below. Starting the queue at the player's
-     * feet and working outwards means the useful blocks are found in the first few ticks instead of after
-     * the whole volume.</p>
+     * <p>Ordered nearest sub-chunk first, so the blocks around the player appear within a second of
+     * enabling rather than after the whole sphere has been walked. The sort is on the squared distance of
+     * the sub-chunk origin, which is monotonic in the real distance and needs no square root.</p>
      */
-    private void rebuild() {
+    private void rebuild(int range) {
         queue.clear();
         cursor = 0;
         scans++;
+        builtRange = range;
 
-        // Anything no longer there is dropped, so a mined block does not linger as a ghost.
-        found.keySet().removeIf(pos -> !mc.theWorld.isBlockLoaded(pos)
-                || !matches(found.get(pos), mc.theWorld.getBlockState(pos).getBlock()));
+        final int px = MathHelper.floor_double(mc.thePlayer.posX);
+        final int py = MathHelper.floor_double(mc.thePlayer.posY);
+        final int pz = MathHelper.floor_double(mc.thePlayer.posZ);
 
-        final int r = (int) range.getInput();
-        final int px = (int) mc.thePlayer.posX;
-        final int py = (int) mc.thePlayer.posY;
-        final int pz = (int) mc.thePlayer.posZ;
+        final int chunks = (range >> 4) + 1;
+        final int chunkX = px >> 4;
+        final int chunkZ = pz >> 4;
+        final int rangeSq = range * range;
 
-        final int rSq = r * r;
+        for (int cx = chunkX - chunks; cx <= chunkX + chunks; cx++) {
+            for (int cz = chunkZ - chunks; cz <= chunkZ + chunks; cz++) {
+                // Whole-chunk rejection: the nearest corner of the column is already out of range.
+                final int nearX = Math.max(0, Math.abs(cx * 16 - px) - 16);
+                final int nearZ = Math.max(0, Math.abs(cz * 16 - pz) - 16);
+                if (nearX * nearX + nearZ * nearZ > rangeSq) {
+                    continue;
+                }
 
-        for (int dy = -r; dy <= r; dy++) {
-            for (int dx = -r; dx <= r; dx++) {
-                for (int dz = -r; dz <= r; dz++) {
-                    if (dx * dx + dy * dy + dz * dz > rSq) {
+                for (int cy = 0; cy < 16; cy++) {
+                    final BlockPos origin = new BlockPos(cx << 4, cy << 4, cz << 4);
+
+                    if (!mc.theWorld.isBlockLoaded(origin)) {
                         continue;
                     }
-                    final BlockPos pos = new BlockPos(px + dx, py + dy, pz + dz);
 
-                    // Cheap rejection before anything touches the world: a chunk that is not loaded
-                    // returns air, which would quietly empty the queue.
-                    if (!mc.theWorld.isBlockLoaded(pos)) {
+                    final int dx = (cx << 4) + 8 - px;
+                    final int dy = (cy << 4) + 8 - py;
+                    final int dz = (cz << 4) + 8 - pz;
+
+                    if (dx * dx + dy * dy + dz * dz > rangeSq) {
                         continue;
                     }
 
-                    queue.add(pos);
+                    queue.add(origin);
                 }
             }
         }
+
+        // Nearest first. Stable enough for a queue that is consumed in one sweep.
+        queue.sort((a, b) -> Double.compare(a.distanceSqToCenter(mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ),
+                b.distanceSqToCenter(mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ)));
+    }
+
+    /** Drops anything that is gone, has been mined, or has left the range. */
+    private void prune(int range) {
+        final double rangeSq = (double) range * range;
+
+        found.keySet().removeIf(pos -> {
+            if (!mc.theWorld.isBlockLoaded(pos)) {
+                return true;
+            }
+            if (mc.thePlayer.getDistanceSqToCenter(pos) > rangeSq) {
+                return true;
+            }
+
+            final Entry entry = found.get(pos);
+            return entry == null || !matches(entry, mc.theWorld.getBlockState(pos).getBlock());
+        });
     }
 
     // ------------------------------------------------------------------ rendering
