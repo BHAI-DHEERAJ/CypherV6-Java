@@ -68,11 +68,9 @@ public class BlockESP extends Module {
             this.blocks = blocks;
         }
 
-        int argb(float fillAlpha, boolean outline) {
-            final int alpha = outline
-                    ? Math.max(0, Math.min(255, Math.round(fillAlpha * 255.0F)))
-                    : Math.max(0, Math.min(255, Math.round(fillAlpha * 255.0F)));
-
+        /** The colour with the given opacity, 0..1. */
+        int argb(float opacity) {
+            final int alpha = Math.max(0, Math.min(255, Math.round(opacity * 255.0F)));
             return (alpha << 24) | (colour & 0x00FFFFFF);
         }
     }
@@ -328,12 +326,11 @@ public class BlockESP extends Module {
 
         if (throughWalls.isToggled()) {
             GlStateManager.disableDepth();
-            mc.entityRenderer.disableLightmap();
         }
 
-        for (Map.Entry<BlockPos, Entry> found : this.found.entrySet()) {
-            final Entry entry = found.getValue();
-            final BlockPos pos = found.getKey();
+        for (Map.Entry<BlockPos, Entry> hit : this.found.entrySet()) {
+            final Entry entry = hit.getValue();
+            final BlockPos pos = hit.getKey();
 
             if (!entry.toggle.isToggled()) {
                 continue;
@@ -344,12 +341,12 @@ public class BlockESP extends Module {
                     pos.getX() + 1 - viewerX, pos.getY() + 1 - viewerY, pos.getZ() + 1 - viewerZ);
 
             if (fill.isToggled()) {
-                drawFill(box, entry.argb((float) fillOpacity.getInput() / 100.0F, false));
+                drawFill(box, entry.argb((float) fillOpacity.getInput() / 100.0F));
             }
 
             if (outline.isToggled()) {
                 GL11.glLineWidth((float) lineWidth.getInput());
-                drawOutline(box, entry.argb((float) outlineOpacity.getInput() / 100.0F, true));
+                drawOutline(box, entry.argb((float) outlineOpacity.getInput() / 100.0F));
             }
         }
 
@@ -433,15 +430,15 @@ public class BlockESP extends Module {
         GL11.glLineWidth(1.0F);
         GL11.glBegin(GL11.GL_LINES);
 
-        for (Map.Entry<BlockPos, Entry> found : this.found.entrySet()) {
-            final Entry entry = found.getValue();
+        for (Map.Entry<BlockPos, Entry> hit : this.found.entrySet()) {
+            final Entry entry = hit.getValue();
 
             if (!entry.toggle.isToggled()) {
                 continue;
             }
 
-            final BlockPos pos = found.getKey();
-            final int colour = entry.argb((float) outlineOpacity.getInput() / 100.0F, true);
+            final BlockPos pos = hit.getKey();
+            final int colour = entry.argb((float) outlineOpacity.getInput() / 100.0F);
 
             GL11.glColor4f((colour >> 16 & 0xFF) / 255.0F, (colour >> 8 & 0xFF) / 255.0F,
                     (colour & 0xFF) / 255.0F, (colour >> 24 & 0xFF) / 255.0F);
