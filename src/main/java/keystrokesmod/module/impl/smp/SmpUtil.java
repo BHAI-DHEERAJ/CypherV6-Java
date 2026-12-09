@@ -1,5 +1,6 @@
 package keystrokesmod.module.impl.smp;
 
+import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
 import keystrokesmod.utility.PacketUtils;
 import net.minecraft.client.Minecraft;
