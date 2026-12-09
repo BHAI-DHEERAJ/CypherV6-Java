@@ -70,13 +70,15 @@ public class AutoPot extends Module {
         this.registerSetting(new DescriptionSetting("Buffs"));
         this.registerSetting(buff = new ButtonSetting("Buff", false,
                 "Keeps strength, speed, regeneration and fire resistance topped up."));
-        this.registerSetting(buffLength = new SliderSetting("Buff early", 5, 1, 30, 1, "s",
-                "Drinks a fresh buff when the running one has this long left."));
+        this.registerSetting(new DescriptionSetting("Drinks a fresh buff when the running one is this "
+                + "close to expiring."));
+        this.registerSetting(buffLength = new SliderSetting("Buff early", 5, 1, 30, 1, "s"));
         this.registerSetting(reDrinkAt = new SliderSetting("Re-drink delay", 400, 100, 2000, 100, "ms"));
 
         this.registerSetting(new DescriptionSetting("Timing"));
-        this.registerSetting(useDelay = new SliderSetting("Use delay", 1200, 200, 4000, 100, "ms",
-                "Minimum gap between two drinks, so a near-empty health bar does not drain a stack."));
+        this.registerSetting(new DescriptionSetting("Minimum gap between two drinks, so a low health bar "
+                + "does not drain a stack."));
+        this.registerSetting(useDelay = new SliderSetting("Use delay", 1200, 200, 4000, 100, "ms"));
         this.registerSetting(onlyInCombat = new ButtonSetting("Only in combat", false,
                 "Waits until something has hit you recently. Off drinks during a fight that has not started."));
     }

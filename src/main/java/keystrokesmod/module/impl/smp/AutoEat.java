@@ -56,8 +56,8 @@ public class AutoEat extends Module {
         this.registerSetting(new DescriptionSetting("Behaviour"));
         this.registerSetting(restoreSlot = new ButtonSetting("Restore slot", true,
                 "Puts the item you were holding back in hand once the meal is finished."));
-        this.registerSetting(eatDelay = new SliderSetting("Eat delay", 400, 100, 2000, 100, "ms",
-                "Minimum gap between two meals."));
+        this.registerSetting(new DescriptionSetting("Minimum gap between two meals."));
+        this.registerSetting(eatDelay = new SliderSetting("Eat delay", 400, 100, 2000, 100, "ms"));
     }
 
     @Override

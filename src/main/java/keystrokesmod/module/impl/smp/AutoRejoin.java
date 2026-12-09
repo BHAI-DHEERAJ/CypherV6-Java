@@ -50,10 +50,12 @@ public class AutoRejoin extends Module {
 
         this.registerSetting(new DescriptionSetting("Timing"));
         this.registerSetting(delaySeconds = new SliderSetting("Delay", 3, 1, 30, 1, "s"));
-        this.registerSetting(jitterSeconds = new SliderSetting("Random extra", 2, 0, 10, 1, "s",
-                "Added at random, so several clients do not reconnect in lockstep."));
-        this.registerSetting(maxAttempts = new SliderSetting("Max attempts", 5, 1, 30, 1, "tries",
-                "Stops after this many refusals rather than retrying forever."));
+        this.registerSetting(new DescriptionSetting("Random extra on top of the delay, so several clients "
+                + "do not reconnect in lockstep."));
+        this.registerSetting(jitterSeconds = new SliderSetting("Random extra", 2, 0, 10, 1, "s"));
+        this.registerSetting(new DescriptionSetting("Stops after this many refusals rather than retrying "
+                + "forever."));
+        this.registerSetting(maxAttempts = new SliderSetting("Max attempts", 5, 1, 30, 1, "tries"));
 
         this.registerSetting(new DescriptionSetting("Feedback"));
         this.registerSetting(announce = new ButtonSetting("Chat message", true,

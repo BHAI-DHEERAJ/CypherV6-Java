@@ -48,8 +48,8 @@ public class AutoTotem extends Module {
                 "Keeps a totem in the hotbar and swaps a fresh one forward when yours pops.");
 
         this.registerSetting(new DescriptionSetting("Behaviour"));
-        this.registerSetting(keepCount = new SliderSetting("Keep in hotbar", 1, 1, 9, 1, "totems",
-                "Moves this many to the hotbar when it falls short."));
+        this.registerSetting(new DescriptionSetting("Moves this many into the hotbar when it falls short."));
+        this.registerSetting(keepCount = new SliderSetting("Keep in hotbar", 1, 1, 9, 1, "totems"));
         this.registerSetting(pullFromInventory = new ButtonSetting("Pull from inventory", true,
                 "Moves totems out of the main inventory into the hotbar when it runs short."));
 

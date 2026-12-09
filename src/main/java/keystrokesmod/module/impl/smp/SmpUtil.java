@@ -1,14 +1,14 @@
 package keystrokesmod.module.impl.smp;
 
-import net.minecraft.block.Block;
 import net.minecraft.block.state.IBlockState;
+import keystrokesmod.utility.PacketUtils;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.play.client.C09PacketHeldItemChange;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.BlockPos;
 import net.minecraft.util.EnumFacing;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * The parts every SMP module needs and none of them should implement twice.
@@ -136,7 +136,7 @@ public final class SmpUtil {
             return 0.05D;
         }
 
-        final double ticks = relative / (double) (held == null ? 1.0F : held.getItem().getStrVsBlock(held, state));
+        final double ticks = relative / (double) (held == null ? 1.0F : held.getStrVsBlock(state.getBlock()));
         return ticks / 20.0D;
     }
 
@@ -186,23 +186,17 @@ public final class SmpUtil {
         return 100.0D * (held.getMaxDamage() - held.getItemDamage()) / held.getMaxDamage();
     }
 
-    @Nullable
-    public static Block blockAt(int x, int y, int z) {
-        final BlockPos pos = new BlockPos(x, y, z);
-        return mc.theWorld.isBlockLoaded(pos) ? mc.theWorld.getBlockState(pos).getBlock() : null;
-    }
-
     /**
      * Puts one hotbar slot in hand and tells the server.
      *
      * <p>Both halves are needed. Writing {@code inventory.currentItem} changes what the client renders and
-     * what it swings, but the server keeps its own idea of the held slot and rejects a break or a use aimed
-     * with an item it does not think is in hand. {@code syncCurrentPlayItem} is what sends the change, and it
-     * has to be called after the write, not before.</p>
+     * what it swings, but the server keeps its own idea of the held slot and credits a break or a use to
+     * whatever it thinks is in hand. The {@code C09PacketHeldItemChange} is what corrects it.</p>
      *
-     * <p>The change goes out and comes back on the same tick. A slot left switched while the action lands is
-     * a slot the server has seen, and a slot switched back before the action is a slot the action will be
-     * credited to incorrectly — which is the failure the module shows as "it just does nothing".</p>
+     * <p>Sent by hand rather than through {@code PlayerControllerMP.syncCurrentPlayItem}, which is private.
+     * Vanilla sends the same packet on the next click or placement anyway; sending it here means the switch
+     * lands before the action instead of after it, which is the difference between a tool swap and a swap
+     * that arrives one click too late.</p>
      */
     public static void selectSlot(int slot) {
         if (slot < 0 || slot > 8 || slot == mc.thePlayer.inventory.currentItem) {
@@ -210,6 +204,6 @@ public final class SmpUtil {
         }
 
         mc.thePlayer.inventory.currentItem = slot;
-        mc.playerController.syncCurrentPlayItem();
+        PacketUtils.sendPacket(new C09PacketHeldItemChange(slot));
     }
 }

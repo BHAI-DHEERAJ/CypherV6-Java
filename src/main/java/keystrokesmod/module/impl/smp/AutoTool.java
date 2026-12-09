@@ -49,8 +49,9 @@ public class AutoTool extends Module {
         this.registerSetting(new DescriptionSetting("Choosing"));
         this.registerSetting(requireLooking = new ButtonSetting("Only when aiming", true,
                 "Requires a block under the crosshair. Off keeps the last tool chosen, which suits mining."));
-        this.registerSetting(durabilityFloor = new SliderSetting("Durability floor", 5, 0, 50, 1, "%",
-                "Items below this are skipped rather than swapped in to break."));
+        this.registerSetting(new DescriptionSetting("Tools under the durability floor are skipped rather "
+                + "than swapped in to break."));
+        this.registerSetting(durabilityFloor = new SliderSetting("Durability floor", 5, 0, 50, 1, "%"));
 
         this.registerSetting(new DescriptionSetting("Swapping"));
         this.registerSetting(swapDelay = new SliderSetting("Swap delay", 100, 0, 500, 25, "ms"));

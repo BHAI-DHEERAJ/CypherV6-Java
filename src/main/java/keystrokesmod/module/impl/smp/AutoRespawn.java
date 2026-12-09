@@ -40,8 +40,9 @@ public class AutoRespawn extends Module {
 
         this.registerSetting(new DescriptionSetting("Timing"));
         this.registerSetting(delay = new SliderSetting("Delay", 10, 0, 100, 1, "ticks"));
-        this.registerSetting(giveUpAfter = new SliderSetting("Give up after", 200, 40, 600, 20, "ticks",
-                "Stops trying if the server does not put you back in the world."));
+        this.registerSetting(new DescriptionSetting("Stops trying if the server never puts you back in the "
+                + "world."));
+        this.registerSetting(giveUpAfter = new SliderSetting("Give up after", 200, 40, 600, 20, "ticks"));
     }
 
     @Override

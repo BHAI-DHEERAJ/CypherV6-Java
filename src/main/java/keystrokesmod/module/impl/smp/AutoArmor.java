@@ -48,8 +48,9 @@ public class AutoArmor extends Module {
         this.registerSetting(new DescriptionSetting("Behaviour"));
         this.registerSetting(equipOnly = new ButtonSetting("Never unequip", true,
                 "Only upgrades. Off takes off worse armour first, which is needed when every slot is full."));
-        this.registerSetting(durabilityFloor = new SliderSetting("Durability floor", 5, 0, 50, 1, "%",
-                "Below this an item is ignored as a candidate."));
+        this.registerSetting(new DescriptionSetting("Items under the durability floor are skipped rather "
+                + "than swapped in to break."));
+        this.registerSetting(durabilityFloor = new SliderSetting("Durability floor", 5, 0, 50, 1, "%"));
 
         this.registerSetting(new DescriptionSetting("Timing"));
         this.registerSetting(actionDelay = new SliderSetting("Action delay", 150, 50, 1000, 50, "ms"));

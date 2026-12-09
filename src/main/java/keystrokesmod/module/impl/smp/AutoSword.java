@@ -43,8 +43,9 @@ public class AutoSword extends Module {
         super("AutoSword", category.smp, "Swaps to a sword when a player comes within range.");
 
         this.registerSetting(new DescriptionSetting("Trigger"));
-        this.registerSetting(range = new SliderSetting("Range", 6, 2, 12, 1, "blocks",
-                "A player nearer than this makes the sword come out."));
+        this.registerSetting(new DescriptionSetting("A player nearer than the range makes the sword come "
+                + "out."));
+        this.registerSetting(range = new SliderSetting("Range", 6, 2, 12, 1, "blocks"));
         this.registerSetting(durabilityFloor = new SliderSetting("Durability floor", 5, 0, 50, 1, "%"));
 
         this.registerSetting(new DescriptionSetting("Swapping"));
