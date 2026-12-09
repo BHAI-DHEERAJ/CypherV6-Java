@@ -203,6 +203,19 @@ public class ModuleManager {
         // smp: mechanics that only exist on a server newer than the client
         this.addModule(new SMPTriggerBot());
         this.addModule(new AutoSugarcane());
+        this.addModule(new AutoFarm());
+        this.addModule(new AutoNuker());
+        this.addModule(new AutoLog());
+        this.addModule(new AutoSell());
+        this.addModule(new AutoFish());
+        this.addModule(new AutoArmor());
+        this.addModule(new AutoPot());
+        this.addModule(new AutoEat());
+        this.addModule(new AutoTool());
+        this.addModule(new AutoSword());
+        this.addModule(new AutoTotem());
+        this.addModule(new AutoRespawn());
+        this.addModule(new AutoRejoin());
 
         // legit
         this.addModule(bedDefenderLB = new BedDefenderLB());
