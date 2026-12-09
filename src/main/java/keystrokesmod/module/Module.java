@@ -271,6 +271,16 @@ public class Module {
         profiles,
         scripts,
         legit,
+        /**
+         * Mechanics that only exist on a server newer than the client.
+         *
+         * <p>Separate from {@code combat} and {@code world} because the modules here assume a modern
+         * server underneath a 1.8 client, and the assumptions are load-bearing: an attack cooldown that
+         * the client cannot see, a reach the server measures itself, block states that did not exist in
+         * 1.8. Keeping them together is the only way a player can tell which of their modules is guessing
+         * at server behaviour.</p>
+         */
+        smp,
         experimental
     }
 }

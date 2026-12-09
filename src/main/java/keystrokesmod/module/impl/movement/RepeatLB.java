@@ -14,7 +14,10 @@ import keystrokesmod.module.setting.impl.ButtonSetting;
 import keystrokesmod.module.setting.impl.ModeSetting;
 import keystrokesmod.module.setting.impl.SliderSetting;
 import keystrokesmod.utility.Utils;
+import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.util.BlockPos;
+import net.minecraft.util.EnumFacing;
 import net.minecraft.util.Vec3;
 import org.jetbrains.annotations.NotNull;
 import org.lwjgl.input.Keyboard;
@@ -275,6 +278,12 @@ public class RepeatLB extends Module {
             return;
         }
 
+        // "Mining" is attack held with a block under the crosshair. That is the only combination that
+        // breaks anything, and it is the thing a pure button replay cannot reproduce.
+        final boolean mining = keyDown(mc.gameSettings.keyBindAttack)
+                && mc.objectMouseOver != null
+                && mc.objectMouseOver.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK;
+
         route.add(new Waypoint(
                 mc.thePlayer.posX,
                 mc.thePlayer.posY,
@@ -289,7 +298,11 @@ public class RepeatLB extends Module {
                 keyDown(mc.gameSettings.keyBindSneak),
                 keyDown(mc.gameSettings.keyBindSprint) || mc.thePlayer.isSprinting(),
                 keyDown(mc.gameSettings.keyBindAttack),
-                keyDown(mc.gameSettings.keyBindUseItem)
+                keyDown(mc.gameSettings.keyBindUseItem),
+                mining && mc.objectMouseOver != null ? mc.objectMouseOver.getBlockPos().getX() : 0,
+                mining && mc.objectMouseOver != null ? mc.objectMouseOver.getBlockPos().getY() : 0,
+                mining && mc.objectMouseOver != null ? mc.objectMouseOver.getBlockPos().getZ() : 0,
+                mining
         ));
     }
 
@@ -447,6 +460,13 @@ public class RepeatLB extends Module {
         if (inputs.attack && attackHold == 0) {
             Utils.sendClick(0, true);
             attackHold = CLICK_HOLD_TICKS;
+
+            // A recorded block gets the two calls a held button produces, in the order that matters:
+            // the start, then the tick's damage. Reproducing only the click swings at the air in front of
+            // the player, which is why a mining route used to replay as a walk.
+            if (inputs.mining) {
+                mineAt(inputs);
+            }
         } else if (attackHold > 0 && --attackHold == 0) {
             Utils.sendClick(0, false);
         }
@@ -457,6 +477,46 @@ public class RepeatLB extends Module {
         } else if (useHold > 0 && --useHold == 0) {
             Utils.sendClick(1, false);
         }
+    }
+
+    /**
+     * Repeats the break of one recorded block.
+     *
+     * <p>Checked before it is used: the block has to still be the same block, and it has to still be
+     * inside the recorded point's reach. A route that mined a log which has since been taken replays as
+     * a walk past that spot rather than as a swing at whatever replaced it, and a block that is out of
+     * reach is one the server would reject — sending it anyway is the reliable way to get the rest of
+     * the route's packets questioned.</p>
+     */
+    private void mineAt(Waypoint point) {
+        final BlockPos pos = new BlockPos(point.blockX, point.blockY, point.blockZ);
+
+        if (!mc.theWorld.isBlockLoaded(pos)) {
+            return;
+        }
+
+        final IBlockState state = mc.theWorld.getBlockState(pos);
+        if (state.getBlock().getMaterial().isReplaceable()) {
+            return;
+        }
+
+        final double dx = pos.getX() + 0.5D - point.x;
+        final double dy = pos.getY() + 0.5D - (point.y + mc.thePlayer.getEyeHeight());
+        final double dz = pos.getZ() + 0.5D - point.z;
+
+        if (dx * dx + dy * dy + dz * dz > 4.5D * 4.5D) {
+            return;
+        }
+
+        final EnumFacing face = mc.objectMouseOver != null
+                && pos.equals(mc.objectMouseOver.getBlockPos())
+                && mc.objectMouseOver.sideHit != null
+                ? mc.objectMouseOver.sideHit
+                : EnumFacing.UP;
+
+        mc.playerController.clickBlock(pos, face);
+        mc.playerController.onPlayerDamageBlock(pos, face);
+        mc.thePlayer.swingItem();
     }
 
     /**
@@ -633,6 +693,10 @@ public class RepeatLB extends Module {
                 json.addProperty("sprint", point.sprint);
                 json.addProperty("attack", point.attack);
                 json.addProperty("use", point.use);
+                json.addProperty("mining", point.mining);
+                json.addProperty("blockX", point.blockX);
+                json.addProperty("blockY", point.blockY);
+                json.addProperty("blockZ", point.blockZ);
                 points.add(json);
             }
 
@@ -652,6 +716,18 @@ public class RepeatLB extends Module {
         } catch (Exception e) {
             Utils.sendMessage("&cRepeatLB save failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * Reads an int that may not be present.
+     *
+     * <p>Routes recorded before blocks were stored have no block fields at all. Defaulting rather than
+     * throwing is what keeps them loadable — an old route replays its movement and its clicks and simply
+     * mines nothing, which is exactly what it did when it was recorded.</p>
+     */
+    private static int readInt(@NotNull JsonObject json, String key, int fallback) {
+        final JsonElement element = json.get(key);
+        return element == null || element.isJsonNull() ? fallback : element.getAsInt();
     }
 
     private void loadRoute() {
@@ -685,7 +761,11 @@ public class RepeatLB extends Module {
                         readFlag(json, "sneak"),
                         readFlag(json, "sprint"),
                         readFlag(json, "attack"),
-                        readFlag(json, "use")
+                        readFlag(json, "use"),
+                        readInt(json, "blockX", 0),
+                        readInt(json, "blockY", 0),
+                        readInt(json, "blockZ", 0),
+                        readFlag(json, "mining")
                 ));
             }
 
@@ -746,10 +826,24 @@ public class RepeatLB extends Module {
         final boolean attack;
         final boolean use;
 
+        /**
+         * The block the crosshair was on when attack was held, or null.
+         *
+         * <p>Recorded separately from {@code attack} because the two are not the same event. Attack held
+         * over air swings the arm and does nothing; attack held over a block mines it. A replay that only
+         * reproduces the button presses swings at whatever happens to be in front of it, which on a route
+         * that mined a specific block is a route that silently does not mine it.</p>
+         */
+        final int blockX;
+        final int blockY;
+        final int blockZ;
+        final boolean mining;
+
         Waypoint(double x, double y, double z, float yaw, float pitch,
                  boolean forward, boolean back, boolean left, boolean right,
                  boolean jump, boolean sneak, boolean sprint,
-                 boolean attack, boolean use) {
+                 boolean attack, boolean use,
+                 int blockX, int blockY, int blockZ, boolean mining) {
             this.x = x;
             this.y = y;
             this.z = z;
@@ -764,6 +858,10 @@ public class RepeatLB extends Module {
             this.sprint = sprint;
             this.attack = attack;
             this.use = use;
+            this.blockX = blockX;
+            this.blockY = blockY;
+            this.blockZ = blockZ;
+            this.mining = mining;
         }
     }
 }

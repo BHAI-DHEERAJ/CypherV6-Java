@@ -10,6 +10,7 @@ import keystrokesmod.module.impl.movement.*;
 import keystrokesmod.module.impl.other.*;
 import keystrokesmod.module.impl.player.*;
 import keystrokesmod.module.impl.render.*;
+import keystrokesmod.module.impl.smp.*;
 import keystrokesmod.module.impl.world.*;
 
 import java.util.ArrayList;
@@ -199,6 +200,11 @@ public class ModuleManager {
         this.addModule(tower = new Tower());
         this.addModule(new AutoTower());
 
+        // smp: mechanics that only exist on a server newer than the client
+        this.addModule(new SMPTriggerBot());
+        this.addModule(new AutoMine());
+        this.addModule(new AutoSugarcane());
+
         // legit
         this.addModule(bedDefenderLB = new BedDefenderLB());
         this.addModule(blockPvP = new BlockPvP());
@@ -208,6 +214,7 @@ public class ModuleManager {
         this.addModule(new RightSpamLB());
         this.addModule(new BedBreakerLB());
         this.addModule(new AimAssist());
+        this.addModule(new BlockESP());
         this.addModule(new VelocityLB());
         this.addModule(new VelocityNew());
         this.addModule(new WTap());
