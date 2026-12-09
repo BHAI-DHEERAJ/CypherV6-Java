@@ -140,18 +140,14 @@ public class AutoSugarcane extends Module {
 
         this.registerSetting(new DescriptionSetting("Scan"));
         this.registerSetting(radius = new SliderSetting("Radius", 8, 3, 16, 1, "blocks"));
-        this.registerSetting(maxDistance = new SliderSetting("Max distance", 4.5, 1.0, 6.0, 0.1, "blocks",
-                "How far the player will reach to break a block. Vanilla allows 4.5."));
-        this.registerSetting(delay = new SliderSetting("Wait", 100, 0, 1000, 25, "ms",
-                "Pause after a plant is finished, before the next scan."));
-        this.registerSetting(breakDelay = new SliderSetting("Break delay", 150, 50, 500, 25, "ms",
-                "Pause between two block breaks. A modern server tracks break progress and rejects" +
-                        " instant breaks it did not see start, so this cannot be zero."));
+        this.registerSetting(maxDistance = new SliderSetting("Max distance", 4.5, 1.0, 6.0, 0.1, "blocks"));
+        this.registerSetting(delay = new SliderSetting("Wait", 100, 0, 1000, 25, "ms"));
+        this.registerSetting(new DescriptionSetting("Break delay cannot be 0"));
+        this.registerSetting(breakDelay = new SliderSetting("Break delay", 150, 50, 500, 25, "ms"));
 
         this.registerSetting(new DescriptionSetting("Collect"));
         this.registerSetting(collect = new ButtonSetting("Collect drops", true,
-                "Walks the player onto the dropped sugarcane. Pickup is the server's decision, so this is" +
-                        " the only way to collect."));
+                "Walks the player onto the dropped sugarcane, because pickup is the server's decision."));
         this.registerSetting(collectTimeout = new SliderSetting("Collect timeout", 40, 10, 100, 5, "ticks",
                 () -> collect.isToggled()));
 
@@ -163,8 +159,7 @@ public class AutoSugarcane extends Module {
 
         this.registerSetting(new DescriptionSetting("Area"));
         this.registerSetting(trackOnly = new ButtonSetting("Only near coords", false,
-                "Restricts harvesting to a circle around the target coordinates, for a farm that is not" +
-                        " where the bot happens to log in."));
+                "Restricts harvesting to a circle around the target coordinates."));
         this.registerSetting(targetX = new SliderSetting("X", 0, -30000000, 30000000, 1,
                 () -> trackOnly.isToggled()));
         this.registerSetting(targetZ = new SliderSetting("Z", 0, -30000000, 30000000, 1,

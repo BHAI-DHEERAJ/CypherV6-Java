@@ -92,9 +92,8 @@ public class SMPTriggerBot extends Module {
                 "The server re-checks line of sight for itself, so a hit without it is wasted."));
 
         this.registerSetting(new DescriptionSetting("Timing"));
-        this.registerSetting(cooldownOffset = new SliderSetting("Extra wait", 0, 0, 10, 1, "ticks",
-                "Added to the modelled cooldown. The model rounds up, so this is only needed if the server" +
-                        " is stricter than the formula — raise it until hits stop being dropped."));
+        this.registerSetting(new DescriptionSetting("Raise Extra wait until hits stop being dropped"));
+        this.registerSetting(cooldownOffset = new SliderSetting("Extra wait", 0, 0, 10, 1, "ticks"));
         this.registerSetting(waitForFullCharge = new ButtonSetting("Full charge only", true,
                 "Waits for the cooldown to finish rather than attacking at a fraction of it. Off allows a" +
                         " weaker hit early, which is what a crit chain wants."));
@@ -102,10 +101,9 @@ public class SMPTriggerBot extends Module {
                 () -> !waitForFullCharge.isToggled()));
 
         this.registerSetting(new DescriptionSetting("Attack"));
-        this.registerSetting(reach = new SliderSetting("Reach", 3.0, 1.0, 4.5, 0.05, "blocks",
-                "Kept at vanilla by default. The server measures this itself and drops anything longer."));
-        this.registerSetting(tolerance = new SliderSetting("Hitbox expand", 0.0, 0.0, 0.4, 0.05, "blocks",
-                "Widens the ray test against the target's box. Zero is exactly vanilla."));
+        this.registerSetting(new DescriptionSetting("Reach is capped at vanilla on purpose"));
+        this.registerSetting(reach = new SliderSetting("Reach", 3.0, 1.0, 4.5, 0.05, "blocks"));
+        this.registerSetting(tolerance = new SliderSetting("Hitbox expand", 0.0, 0.0, 0.4, 0.05, "blocks"));
         this.registerSetting(onlyWithWeapon = new ButtonSetting("Only with weapon", false,
                 "Skips the attack while holding something that is not a sword or an axe."));
         this.registerSetting(swingOnly = new ButtonSetting("Swing only", false,

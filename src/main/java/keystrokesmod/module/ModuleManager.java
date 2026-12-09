@@ -202,7 +202,6 @@ public class ModuleManager {
 
         // smp: mechanics that only exist on a server newer than the client
         this.addModule(new SMPTriggerBot());
-        this.addModule(new AutoMine());
         this.addModule(new AutoSugarcane());
 
         // legit

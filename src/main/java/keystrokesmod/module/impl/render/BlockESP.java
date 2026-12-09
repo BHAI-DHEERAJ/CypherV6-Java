@@ -118,9 +118,8 @@ public class BlockESP extends Module {
                 "A line from the crosshair to each block, in that block's colour."));
 
         this.registerSetting(new DescriptionSetting("Scan"));
-        this.registerSetting(scanRate = new SliderSetting("Scan rate", 4, 1, 16, 1, "slices/tick",
-                "How much of the volume is visited per tick. Higher finds blocks faster and costs more" +
-                        " frame time."));
+        this.registerSetting(new DescriptionSetting("Scan rate: higher finds faster, costs frames"));
+        this.registerSetting(scanRate = new SliderSetting("Scan rate", 4, 1, 16, 1, "slices/tick"));
 
         add("Redstone Dust", 0xC0392B, Blocks.redstone_wire);
         add("Redstone Torch", 0xFF8C00, Blocks.redstone_torch, Blocks.unlit_redstone_torch);
